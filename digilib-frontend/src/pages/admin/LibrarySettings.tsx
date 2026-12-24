@@ -13,6 +13,8 @@ const FIELDS: { name: PolicyField; label: string; unit: string; hint: string; mi
   { name: 'loan_days', label: 'Thời gian mượn', unit: 'ngày', min: 1, max: 365, hint: 'Tính từ lúc thủ thư giao sách.' },
   { name: 'max_renewals', label: 'Số lần gia hạn', unit: 'lần', min: 0, max: 20, hint: 'Cho mỗi phiếu mượn. Đặt 0 để không cho gia hạn.' },
   { name: 'renewal_days', label: 'Mỗi lần gia hạn thêm', unit: 'ngày', min: 1, max: 365, hint: 'Cộng vào hạn trả đang có. Sách đã quá hạn không gia hạn được.' },
+  { name: 'fine_per_day', label: 'Phạt trễ mỗi ngày', unit: 'đồng', min: 0, max: 1000000, hint: 'Tính cho từng cuốn, theo mức đang đặt vào lúc trả sách. Đặt 0 để không phạt.' },
+  { name: 'max_unpaid_fines', label: 'Nợ phạt được phép', unit: 'đồng', min: 0, max: 100000000, hint: 'Nợ quá số này thì phải đóng phạt mới được mượn tiếp.' },
 ];
 
 export default function LibrarySettingsPage() {
@@ -70,7 +72,7 @@ export default function LibrarySettingsPage() {
                   aria-describedby={`${name}-hint`}
                   value={values[name] ?? policy[name]}
                   onChange={(e) => setValues((current) => ({ ...current, [name]: e.target.value }))}
-                  className="w-28 px-3 py-2 border border-gray-200 rounded-lg text-right focus:ring-2 focus:ring-primary outline-none"
+                  className="w-32 px-3 py-2 border border-gray-200 rounded-lg text-right focus:ring-2 focus:ring-primary outline-none"
                 />
                 <span className="w-12 text-sm text-gray-500">{unit}</span>
               </div>

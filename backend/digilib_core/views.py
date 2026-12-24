@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery
+from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce, ExtractMonth, ExtractYear
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -21,7 +21,7 @@ from rest_framework.exceptions import ValidationError
 from digilib_core import paginators, serializers, services
 from digilib_core.models import (
     Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook, LibraryPolicy,
-    WaitlistEntry,
+    WaitlistEntry, Fine,
 )
 from digilib_core.permissions import IsAdmin, IsLibrarianOrAdmin
 from digilib_core.serializers import BorrowRecordSerializer, CollectionSerializer
@@ -195,6 +195,7 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
             'borrowed_books': borrowed_books,
             'overdue_books': overdue_books,
             'active_users': active_users,
+            'unpaid_fines': Fine.objects.filter(status='unpaid').aggregate(total=Sum('amount'))['total'] or 0,
             'chart_data': chart_data
         }, status=status.HTTP_200_OK)
 
@@ -390,14 +391,14 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        record.status = 'returned'
-        record.return_date = timezone.now()
-        record.save()
-        book = services.release_copy(record.book_id)
+        s = serializers.ReturnBookSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        book, fines = services.take_back(record, **s.validated_data)
 
         return Response({
-            "detail": "Đã duyệt trả sách thành công.",
-            "book_available_copies": book.available_copies
+            "detail": "Đã ghi nhận mất sách." if record.status == 'lost' else "Đã duyệt trả sách thành công.",
+            "book_available_copies": book.available_copies,
+            "fines": serializers.FineSerializer(fines, many=True).data
         }, status=status.HTTP_200_OK)
 
     def lock_visible_record(self, pk):
@@ -450,6 +451,47 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
 
         services.cancel_reservation(record)
         return Response({"detail": "Đã hủy giữ chỗ.", "status": record.status}, status=status.HTTP_200_OK)
+
+class FineViewSet(viewsets.ViewSet, generics.ListAPIView):
+    """Tiền phạt. Độc giả chỉ xem của mình; thủ thư ghi nhận đã đóng hoặc miễn."""
+
+    serializer_class = serializers.FineSerializer
+    pagination_class = paginators.BookPagination
+
+    def get_permissions(self):
+        return [permissions.IsAuthenticated()] if self.action == 'list' else [IsLibrarianOrAdmin()]
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Fine.objects.none()
+        query = Fine.objects.select_related('user', 'record__book', 'settled_by')
+        if self.request.user.role not in ['librarian', 'admin']:
+            query = query.filter(user=self.request.user)
+
+        fine_status = self.request.query_params.get('status')
+        if fine_status in dict(Fine.STATUS_CHOICES):
+            query = query.filter(status=fine_status)
+        q = self.request.query_params.get('q', '').strip()
+        if q:
+            query = query.filter(Q(user__username__icontains=q) | Q(record__book__title__icontains=q))
+        return query
+
+    def settle(self, pk, new_status):
+        fine = get_object_or_404(Fine, pk=pk)
+        settled = Fine.objects.filter(pk=fine.pk, status='unpaid').update(
+            status=new_status, settled_date=timezone.now(), settled_by=self.request.user)
+        if not settled:
+            return Response({"detail": "Khoản phạt này đã được xử lý trước đó."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(self.get_queryset().get(pk=fine.pk)).data)
+
+    @action(detail=True, methods=['post'])
+    def pay(self, request, pk=None):
+        return self.settle(pk, 'paid')
+
+    @action(detail=True, methods=['post'])
+    def waive(self, request, pk=None):
+        return self.settle(pk, 'waived')
+
 
 class WaitlistViewSet(viewsets.ViewSet, generics.ListAPIView):
     """Đặt trước sách đang hết. Độc giả chỉ thấy lượt của mình, thủ thư thấy tất cả."""

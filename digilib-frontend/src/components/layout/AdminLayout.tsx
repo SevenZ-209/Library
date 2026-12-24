@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { path: '/admin', icon: 'dashboard', label: 'Tổng quan', adminOnly: true },
   { path: '/admin/books', icon: 'menu_book', label: 'Quản lý Sách' },
   { path: '/admin/borrows', icon: 'list_alt', label: 'Quản lý Mượn trả' },
+  { path: '/admin/fines', icon: 'payments', label: 'Tiền phạt' },
   { path: '/admin/settings', icon: 'tune', label: 'Quy định mượn', adminOnly: true },
 ];
 

@@ -44,6 +44,11 @@ class LibraryPolicy(models.Model):
     renewal_days = models.PositiveSmallIntegerField(
         'Số ngày thêm mỗi lần gia hạn', default=7,
         validators=[MinValueValidator(1), MaxValueValidator(365)])
+    fine_per_day = models.PositiveIntegerField(
+        'Tiền phạt mỗi ngày trễ (đồng)', default=5000, validators=[MaxValueValidator(1_000_000)])
+    max_unpaid_fines = models.PositiveIntegerField(
+        'Nợ phạt quá số này thì tạm ngưng mượn (đồng)', default=50000,
+        validators=[MaxValueValidator(100_000_000)])
     updated_date = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -113,6 +118,7 @@ class BorrowRecord(models.Model):
         ('returned', 'Đã trả'),
         ('overdue', 'Quá hạn'),
         ('cancelled', 'Đã hủy'),
+        ('lost', 'Làm mất sách'),
     )
     ACTIVE_STATUSES = ('pending', 'borrowed', 'overdue')
 
@@ -129,6 +135,37 @@ class BorrowRecord(models.Model):
 
     def __str__(self):
         return f"{self.user.username} mượn {self.book.title}"
+
+class Fine(models.Model):
+    """Một khoản phạt của một phiếu mượn. Tiền thu tại quầy, hệ thống chỉ ghi nhận."""
+
+    REASON_CHOICES = (
+        ('late', 'Trả trễ'),
+        ('damaged', 'Làm hỏng sách'),
+        ('lost', 'Làm mất sách'),
+    )
+    STATUS_CHOICES = (
+        ('unpaid', 'Chưa đóng'),
+        ('paid', 'Đã đóng'),
+        ('waived', 'Được miễn'),
+    )
+
+    record = models.ForeignKey(BorrowRecord, on_delete=models.PROTECT, related_name='fines')
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name='fines')
+    reason = models.CharField(max_length=20, choices=REASON_CHOICES)
+    amount = models.PositiveIntegerField()
+    note = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='unpaid')
+    created_date = models.DateTimeField(auto_now_add=True)
+    settled_date = models.DateTimeField(null=True, blank=True)
+    settled_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f"{self.user.username}: {self.get_reason_display()} {self.amount}đ"
+
 
 class WaitlistEntry(models.Model):
     """Độc giả đặt trước một cuốn đang hết. Thứ tự trong hàng là thứ tự id."""

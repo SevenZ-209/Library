@@ -3,7 +3,7 @@ from django.db.models import Count
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.utils.safestring import mark_safe
-from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry
+from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry, Fine
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 
@@ -117,3 +117,20 @@ class WaitlistEntryAdmin(admin.ModelAdmin):
     list_display = ['id', 'user', 'book', 'status', 'created_date']
     list_filter = ['status']
     search_fields = ['user__username', 'book__title']
+
+
+@admin.register(Fine)
+class FineAdmin(admin.ModelAdmin):
+    list_display = ['id', 'user', 'reason', 'amount', 'status', 'created_date', 'settled_by']
+    list_filter = ['status', 'reason']
+    search_fields = ['user__username', 'record__book__title']
+
+    # Chỉ xem: thu và miễn phạt ở trang Tiền phạt để ghi lại ai đã xử lý.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

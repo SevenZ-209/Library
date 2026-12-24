@@ -4,9 +4,10 @@ from django.utils import translation
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
+from . import services
 from .models import (
     Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook, LibraryPolicy,
-    WaitlistEntry,
+    WaitlistEntry, Fine,
 )
 
 
@@ -79,13 +80,15 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
     book_id = serializers.ReadOnlyField(source='book.id')
     book_image = serializers.SerializerMethodField()
     renewals_left = serializers.SerializerMethodField()
+    late_fee = serializers.SerializerMethodField()
 
     class Meta:
         model = BorrowRecord
         fields = [
             'id', 'book_id', 'borrower_name', 'borrower_phone', 'book_title',
             'borrow_date', 'due_date', 'return_date',
-            'status', 'note', 'book_image', 'renewal_count', 'renewals_left'
+            'status', 'note', 'book_image', 'renewal_count', 'renewals_left',
+            'late_fee'
         ]
 
     @property
@@ -94,6 +97,9 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
         if 'policy' not in self.context:
             self.context['policy'] = LibraryPolicy.current()
         return self.context['policy']
+
+    def get_late_fee(self, obj):
+        return services.late_fee(obj, self.policy)
 
     def get_renewals_left(self, obj):
         if obj.status != 'borrowed':
@@ -104,6 +110,31 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
         if obj.book.image:
             return obj.book.image.url
         return None
+
+class ReturnBookSerializer(serializers.Serializer):
+    condition = serializers.ChoiceField(choices=['good', 'damaged', 'lost'], default='good')
+    fee = serializers.IntegerField(min_value=0, max_value=100_000_000, required=False)
+    note = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    back_on_shelf = serializers.BooleanField(default=True)
+
+    def validate(self, attrs):
+        if attrs['condition'] != 'good' and 'fee' not in attrs:
+            raise ValidationError({'fee': 'Vui lòng nhập số tiền đền bù, hoặc 0 nếu miễn.'})
+        return attrs
+
+
+class FineSerializer(serializers.ModelSerializer):
+    username = serializers.ReadOnlyField(source='user.username')
+    book_title = serializers.ReadOnlyField(source='record.book.title')
+    settled_by_name = serializers.ReadOnlyField(source='settled_by.username')
+
+    class Meta:
+        model = Fine
+        fields = [
+            'id', 'record_id', 'username', 'book_title', 'reason', 'amount', 'note',
+            'status', 'created_date', 'settled_date', 'settled_by_name'
+        ]
+
 
 class WaitlistEntrySerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')

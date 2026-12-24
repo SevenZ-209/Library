@@ -5,14 +5,17 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
-from .models import Book, BorrowRecord, WaitlistEntry
-from .services import cancel_reservation, format_local, notify, offer_copies
+from .models import Book, BorrowRecord, LibraryPolicy, WaitlistEntry
+from .services import cancel_reservation, format_local, format_money, notify, offer_copies
 
 
 @shared_task
 def check_overdue_books_and_notify():
     now = timezone.now()
     lent_records = BorrowRecord.objects.select_related('user', 'book').filter(status='borrowed')
+
+    fine_per_day = LibraryPolicy.current().fine_per_day
+    penalty = f' Mỗi ngày trễ bị phạt {format_money(fine_per_day)}.' if fine_per_day else ''
 
     overdue_count = 0
     for record in lent_records.filter(due_date__lt=now):
@@ -25,10 +28,10 @@ def check_overdue_books_and_notify():
         notify(
             record.user,
             title='Cảnh báo quá hạn trả sách',
-            message=f'Cuốn sách "{record.book.title}" của bạn đã quá hạn trả ({due}). Vui lòng trả sách sớm nhất có thể.',
+            message=f'Cuốn sách "{record.book.title}" của bạn đã quá hạn trả ({due}). Vui lòng trả sách sớm nhất có thể.{penalty}',
             subject='[DigiLib] Cảnh báo quá hạn trả sách!',
             body=f'''Chúng tôi nhận thấy cuốn sách "{record.book.title}" bạn mượn vào ngày {format_local(record.borrow_date)} đã quá hạn trả (hạn trả: {due}).
-Vui lòng mang sách đến trả tại thư viện trong thời gian sớm nhất để tránh bị phạt.''',
+Vui lòng mang sách đến trả tại thư viện trong thời gian sớm nhất.{penalty}''',
         )
 
     due_soon_count = 0

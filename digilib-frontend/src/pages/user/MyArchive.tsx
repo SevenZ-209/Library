@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useBorrowStore } from '@/stores/borrowStore';
 import { useUIStore } from '@/stores/uiStore';
-import { formatDate, formatDateTime, getErrorMessage, getImageUrl } from '@/lib/utils';
+import { formatDate, formatDateTime, formatMoney, getErrorMessage, getImageUrl } from '@/lib/utils';
 import { waitlistService } from '@/services/waitlist.service';
-import type { BorrowRecord, WaitlistEntry } from '@/types/book.types';
+import { fineService } from '@/services/fine.service';
+import { FINE_REASON } from '@/lib/borrowStatus';
+import type { BorrowRecord, Fine, WaitlistEntry } from '@/types/book.types';
 import '@/styles/view-transitions.css';
 
 type TabType = 'borrowed' | 'returned' | 'overdue' | 'cancelled';
@@ -17,6 +19,7 @@ export default function MyArchivePage() {
   const [activeTab, setActiveTab] = useState<TabType>('borrowed');
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [fines, setFines] = useState<Fine[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
   const isAdminOrLibrarian = user?.role === 'admin' || user?.role === 'librarian';
 
@@ -30,6 +33,10 @@ export default function MyArchivePage() {
   useEffect(() => {
     if (isAuthenticated && !isAdminOrLibrarian) {
       fetchRecords();
+      fineService
+        .getFines({ status: 'unpaid', page_size: 100 })
+        .then((data) => setFines(data.results))
+        .catch((err) => console.error('Failed to fetch fines:', err));
       waitlistService.getEntries().then(setWaitlist).catch((err) => console.error('Failed to fetch waitlist:', err));
     }
   }, [isAuthenticated, isAdminOrLibrarian, fetchRecords]);
@@ -85,7 +92,7 @@ export default function MyArchivePage() {
       case 'borrowed':
         return record.status === 'borrowed' || record.status === 'pending';
       case 'returned':
-        return record.status === 'returned';
+        return record.status === 'returned' || record.status === 'lost';
       case 'overdue':
         return record.status === 'overdue';
       case 'cancelled':
@@ -105,6 +112,8 @@ export default function MyArchivePage() {
         return { label: 'Đã trả', class: 'bg-surface-container-highest/90 backdrop-blur-md text-on-surface-variant' };
       case 'overdue':
         return { label: 'Quá hạn', class: 'bg-error/90 backdrop-blur-md text-on-error' };
+      case 'lost':
+        return { label: 'Làm mất', class: 'bg-error/90 backdrop-blur-md text-on-error' };
       case 'cancelled':
         return { label: 'Đã hủy', class: 'bg-surface-container-highest/90 backdrop-blur-md text-on-surface-variant' };
       default:
@@ -113,7 +122,7 @@ export default function MyArchivePage() {
   };
 
   const getProgressPercentage = (record: BorrowRecord) => {
-    if (record.status === 'returned') return 100;
+    if (record.status === 'returned' || record.status === 'lost') return 100;
     if (record.status === 'pending' || record.status === 'cancelled') return 0;
 
     const start = new Date(record.borrow_date).getTime();
@@ -145,6 +154,9 @@ export default function MyArchivePage() {
     }
     if (record.status === 'cancelled') {
       return { text: 'Trạng thái', days: 'Đã hủy giữ chỗ', color: 'text-on-surface-variant' };
+    }
+    if (record.status === 'lost') {
+      return { text: 'Trạng thái', days: 'Đã báo mất', color: 'text-error' };
     }
     if (record.status === 'overdue') {
       const overdueDays = Math.ceil((now - new Date(record.due_date).getTime()) / (1000 * 60 * 60 * 24));
@@ -189,6 +201,23 @@ export default function MyArchivePage() {
         </p>
       </header>
 
+      {fines.length > 0 && (
+        <section className="mb-10 bg-error/5 border border-error/20 rounded-2xl p-6">
+          <h2 className="font-headline font-bold text-xl mb-1">
+            Tiền phạt chưa đóng: {formatMoney(fines.reduce((sum, fine) => sum + fine.amount, 0))}
+          </h2>
+          <p className="text-sm text-on-surface-variant mb-3">Vui lòng đóng tại quầy thư viện.</p>
+          <ul className="text-sm space-y-1">
+            {fines.map((fine) => (
+              <li key={fine.id} className="flex justify-between gap-4">
+                <span>{fine.book_title}: {FINE_REASON[fine.reason].toLowerCase()}</span>
+                <span className="font-semibold whitespace-nowrap">{formatMoney(fine.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {waitlist.length > 0 && (
         <section className="mb-10 bg-surface-container-low rounded-2xl p-6">
           <h2 className="font-headline font-bold text-xl mb-4">Đang đặt trước</h2>
@@ -216,7 +245,7 @@ export default function MyArchivePage() {
       <div className="flex items-center gap-4 mb-10 overflow-x-auto pb-2 no-scrollbar">
         {[
           { key: 'borrowed' as TabType, label: 'Đang mượn', count: records.filter(r => r.status === 'borrowed' || r.status === 'pending').length },
-          { key: 'returned' as TabType, label: 'Đã trả', count: records.filter(r => r.status === 'returned').length },
+          { key: 'returned' as TabType, label: 'Đã trả', count: records.filter(r => r.status === 'returned' || r.status === 'lost').length },
           { key: 'overdue' as TabType, label: 'Quá hạn', count: records.filter(r => r.status === 'overdue').length },
           { key: 'cancelled' as TabType, label: 'Đã hủy', count: records.filter(r => r.status === 'cancelled').length },
         ].map((tab) => (
@@ -320,6 +349,10 @@ export default function MyArchivePage() {
                     </div>
                   </div>
                 </div>
+
+                {record.late_fee > 0 && (
+                  <p className="mt-4 text-sm text-error font-semibold">Phạt trễ tạm tính: {formatMoney(record.late_fee)}</p>
+                )}
 
                 <div className="mt-6">
                   <div className={`flex justify-between items-center mb-1.5 text-[10px] font-bold uppercase tracking-tighter ${progressInfo.color}`}>

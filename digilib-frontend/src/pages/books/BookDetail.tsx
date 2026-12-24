@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
+import { BORROW_STATUS } from '@/lib/borrowStatus';
 import { formatDate, formatDateTime, getErrorMessage, getImageUrl, htmlToText } from '@/lib/utils';
 import type { Book, PublicBorrowRecord, WaitlistEntry } from '@/types/book.types';
 
@@ -345,21 +346,8 @@ export default function BookDetailPage() {
                       {record.return_date ? formatDate(record.return_date) : '—'}
                     </td>
                     <td className="py-4 px-4 text-right">
-                      <Badge
-                        variant={
-                          record.status === 'returned'
-                            ? 'success'
-                            : record.status === 'overdue'
-                            ? 'error'
-                            : 'warning'
-                        }
-                        size="sm"
-                      >
-                        {record.status === 'returned'
-                          ? 'Đã trả'
-                          : record.status === 'overdue'
-                          ? 'Quá hạn'
-                          : 'Đang mượn'}
+                      <Badge variant={BORROW_STATUS[record.status].variant} size="sm">
+                        {BORROW_STATUS[record.status].label}
                       </Badge>
                     </td>
                   </tr>
