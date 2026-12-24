@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, IntegerField, OuterRef, Prefetch, Q, Subquery, Sum
 from django.db.models.functions import Coalesce, ExtractMonth, ExtractYear
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -21,7 +21,7 @@ from rest_framework.exceptions import ValidationError
 from digilib_core import paginators, serializers, services
 from digilib_core.models import (
     Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook, LibraryPolicy,
-    WaitlistEntry, Fine,
+    WaitlistEntry, Fine, BookCopy,
 )
 from digilib_core.permissions import IsAdmin, IsLibrarianOrAdmin
 from digilib_core.serializers import BorrowRecordSerializer, CollectionSerializer
@@ -108,7 +108,7 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
         return serializers.BookSerializer
 
     def get_permissions(self):
-        if self.action in ['create', 'partial_update', 'destroy', 'get_dashboard_stats']:
+        if self.action in ['create', 'partial_update', 'destroy', 'get_dashboard_stats', 'copies']:
             return [IsLibrarianOrAdmin()]
 
         if self.action in ['list', 'retrieve', 'get_borrow_history']:
@@ -116,10 +116,11 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
 
         return [permissions.IsAuthenticated()]
 
-    def create(self,request):
+    @transaction.atomic
+    def create(self, request):
         serializer = serializers.BookSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            services.sync_copies(serializer.save())
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -131,6 +132,7 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
 
         if serializer.is_valid():
             book = serializer.save()
+            services.sync_copies(book)
             services.offer_copies(book)
             return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -189,7 +191,7 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
     @action(methods=['get'], url_path='borrow-history', detail=True)
     def get_borrow_history(self, request, pk=None):
         book = self.get_object()
-        history = book.borrow_records.select_related('user', 'book').order_by('-borrow_date', '-id')
+        history = book.borrow_records.select_related('user', 'book', 'copy').order_by('-borrow_date', '-id')
 
         if IsLibrarianOrAdmin().has_permission(request, self):
             serializer = serializers.BorrowRecordSerializer(history, many=True)
@@ -197,6 +199,17 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
             history = history.exclude(status__in=['pending', 'cancelled'])
             serializer = serializers.PublicBorrowHistorySerializer(history, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @action(methods=['get'], detail=True)
+    @transaction.atomic
+    def copies(self, request, pk=None):
+        """Từng cuốn của đầu sách này và ai đang giữ."""
+        book = get_object_or_404(Book.objects.select_for_update(), pk=pk, active=True)
+        # Sách nhập từ file dữ liệu hoặc sửa trong Django Admin chưa có mã: tạo bù ở đây.
+        services.sync_copies(book)
+        copies = book.copies.prefetch_related(Prefetch(
+            'borrow_records', queryset=services.active_loans().select_related('user', 'book', 'copy'), to_attr='loans'))
+        return Response(serializers.BookCopySerializer(copies, many=True).data)
 
     @action(methods=['get'], url_path='dashboard-stats', detail=False)
     def get_dashboard_stats(self, request):
@@ -356,6 +369,32 @@ def lock_book(book_id):
         return None
 
 
+class BookCopyViewSet(viewsets.ViewSet):
+    """Tra và sửa một cuốn cụ thể theo mã trên tem QR."""
+
+    permission_classes = [IsLibrarianOrAdmin]
+
+    def get_copy(self, code):
+        return get_object_or_404(BookCopy.objects.select_related('book'), pk=BookCopy.id_from_code(code))
+
+    def retrieve(self, request, pk=None):
+        return Response(serializers.BookCopyDetailSerializer(self.get_copy(pk)).data)
+
+    @transaction.atomic
+    def partial_update(self, request, pk=None):
+        copy = self.get_copy(pk)
+        s = serializers.BookCopySerializer(copy, data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        if 'status' in s.validated_data:
+            error = services.set_copy_status(copy, s.validated_data['status'])
+            if error:
+                return Response({'detail': error}, status=status.HTTP_400_BAD_REQUEST)
+        if 'note' in s.validated_data:
+            copy.note = s.validated_data['note']
+            copy.save(update_fields=['note'])
+        return Response(serializers.BookCopySerializer(copy).data)
+
+
 class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView):
     queryset = BorrowRecord.objects.all()
     serializer_class = BorrowRecordSerializer
@@ -367,7 +406,7 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             return BorrowRecord.objects.none()
         user = self.request.user
         if user.is_authenticated:
-            query = BorrowRecord.objects.select_related('user', 'book').order_by('-id')
+            query = BorrowRecord.objects.select_related('user', 'book', 'copy').order_by('-id')
             if user.role not in ['librarian', 'admin']:
                 query = query.filter(user=user)
             return self.filter_records(query)
@@ -384,6 +423,9 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             record_id = q.removeprefix('#')
             if record_id.isdecimal():
                 condition |= Q(id=int(record_id))
+            copy_id = BookCopy.id_from_code(q)
+            if copy_id:
+                condition |= Q(copy_id=copy_id)
             query = query.filter(condition)
 
         return query
@@ -428,6 +470,17 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
                 {"detail": "Phiếu này không ở trạng thái chờ nhận sách (pending)."},
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+        if request.data.get('copy_code'):
+            # Khóa sách để một cuốn không bị giao cho hai phiếu cùng lúc.
+            book = Book.objects.select_for_update().get(pk=record.book_id)
+            copy = services.free_copies(book).filter(pk=BookCopy.id_from_code(request.data['copy_code'])).first()
+            if copy is None:
+                return Response(
+                    {"detail": "Mã này không phải một cuốn đang rảnh của sách trong phiếu. Vui lòng kiểm tra lại tem."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            record.copy = copy
 
         record.status = 'borrowed'
 

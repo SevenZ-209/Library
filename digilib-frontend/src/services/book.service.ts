@@ -60,8 +60,4 @@ export const bookService = {
     const response = await api.post<BorrowRecord>('/api/borrower/', { book_id: bookId });
     return response.data;
   },
-
-  async confirmPickup(recordId: number): Promise<void> {
-    await api.post(`/api/borrower/${recordId}/confirm-pickup/`);
-  },
 };

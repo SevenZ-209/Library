@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { bookService } from '@/services/book.service';
 import { categoryService, tagService } from '@/services/category.service';
@@ -354,7 +355,7 @@ export default function ManageBooksPage() {
         </div>
       )}
 
-      <div className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm border border-outline-variant/30">
+      <div className="bg-surface-container-lowest rounded-xl overflow-x-auto shadow-sm border border-outline-variant/30">
         <table className="w-full text-left">
           <thead className="bg-surface-container-low">
             <tr>
@@ -377,6 +378,9 @@ export default function ManageBooksPage() {
                   )}
                 </td>
                 <td className="px-6 py-4 text-right">
+                  <Link to={`/admin/books/${book.id}/copies`} className="inline-block text-primary hover:bg-primary/10 font-bold text-xs px-3 py-2 rounded transition-colors">
+                    Từng cuốn
+                  </Link>
                   <button onClick={() => openForm(book)} className="text-primary hover:bg-primary/10 font-bold text-xs px-3 py-2 rounded transition-colors">
                     Sửa
                   </button>
