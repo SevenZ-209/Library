@@ -18,9 +18,11 @@ class LibraryPolicySerializer(serializers.ModelSerializer):
 
 
 class CategorySerializer(serializers.ModelSerializer):
+    book_count = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = Category
-        fields = '__all__'
+        fields = ['id', 'name', 'book_count']
 
 class BookSerializer(serializers.ModelSerializer):
     class Meta:
@@ -207,6 +209,29 @@ class UserSerializer(serializers.ModelSerializer):
         instance.save()
         return instance
 
+class ManagedUserSerializer(serializers.ModelSerializer):
+    """Người dùng trong trang quản lý của admin."""
+
+    borrowed_count = serializers.IntegerField(read_only=True)
+    unpaid_fines = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'username', 'first_name', 'last_name', 'email', 'phone', 'role', 'is_active',
+            'date_joined', 'borrowed_count', 'unpaid_fines'
+        ]
+        read_only_fields = ['username', 'date_joined']
+
+    def validate(self, attrs):
+        editor = self.context['request'].user
+        if self.instance.is_superuser and not editor.is_superuser:
+            raise ValidationError({'detail': 'Tài khoản này chỉ sửa được trong Django Admin.'})
+        if self.instance.pk == editor.pk and not {'role', 'is_active'}.isdisjoint(attrs):
+            raise ValidationError({'detail': 'Bạn không thể tự đổi vai trò hoặc tự khóa tài khoản của mình.'})
+        return attrs
+
+
 class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
@@ -218,9 +243,19 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
 
 class TagSerializer(serializers.ModelSerializer):
+    book_count = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = Tag
-        fields =['id', 'name']
+        fields = ['id', 'name', 'book_count']
+
+    def validate_name(self, value):
+        same_name = Tag.objects.filter(name__iexact=value)
+        if self.instance:
+            same_name = same_name.exclude(pk=self.instance.pk)
+        if same_name.exists():
+            raise ValidationError('Đã có tag này.')
+        return value
 
 
 class NotificationSerializer(serializers.ModelSerializer):

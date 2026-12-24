@@ -43,7 +43,7 @@ export default function HomePage() {
           page: currentPage,
         }),
         bookService.getBooks({ ordering: 'popular' }),
-        categoryService.getCategories(),
+        categoryService.getAll(),
       ]);
 
       setBooks(booksData.results || []);

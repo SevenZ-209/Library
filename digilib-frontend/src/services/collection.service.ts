@@ -44,6 +44,14 @@ export const collectionService = {
     return response.data;
   },
 
+  async setFeatured(id: number, isFeatured: boolean): Promise<void> {
+    await api.patch(`/api/collection/${id}/`, { is_featured: isFeatured });
+  },
+
+  async deleteCollection(id: number): Promise<void> {
+    await api.delete(`/api/collection/${id}/`);
+  },
+
   async removeBookFromCollection(collectionId: number, bookId: number): Promise<void> {
     await api.post(`/api/collection/${collectionId}/remove-book/`, { book_id: bookId });
   },

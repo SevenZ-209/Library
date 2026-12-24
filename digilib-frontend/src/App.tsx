@@ -22,6 +22,8 @@ import DashboardPage from '@/pages/admin/Dashboard';
 import ManageBooksPage from '@/pages/admin/ManageBooks';
 import ManageBorrowRecordsPage from '@/pages/admin/ManageBorrowRecords';
 import ManageFinesPage from '@/pages/admin/ManageFines';
+import ManageCatalogPage from '@/pages/admin/ManageCatalog';
+import ManageUsersPage from '@/pages/admin/ManageUsers';
 import LibrarySettingsPage from '@/pages/admin/LibrarySettings';
 
 import '@/styles/view-transitions.css';
@@ -76,6 +78,15 @@ export default function App() {
             <Route path="books" element={<ManageBooksPage />} />
             <Route path="borrows" element={<ManageBorrowRecordsPage />} />
             <Route path="fines" element={<ManageFinesPage />} />
+            <Route path="catalog" element={<ManageCatalogPage />} />
+            <Route
+              path="users"
+              element={
+                <PrivateRoute allowedRoles={['admin']}>
+                  <ManageUsersPage />
+                </PrivateRoute>
+              }
+            />
             <Route
               path="settings"
               element={

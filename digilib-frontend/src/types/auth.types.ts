@@ -9,6 +9,14 @@ export interface User {
   role: 'admin' | 'librarian' | 'reader';
 }
 
+/** Người dùng như admin thấy trong trang quản lý. */
+export interface ManagedUser extends Omit<User, 'avatar'> {
+  is_active: boolean;
+  date_joined: string;
+  borrowed_count: number;
+  unpaid_fines: number;
+}
+
 export interface LoginRequest {
   username: string;
   password: string;

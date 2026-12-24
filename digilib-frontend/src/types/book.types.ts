@@ -17,12 +17,10 @@ export interface Book {
 export interface Category {
   id: number;
   name: string;
+  book_count?: number;
 }
 
-export interface Tag {
-  id: number;
-  name: string;
-}
+export type Tag = Category;
 
 export interface BorrowRecord {
   id: number;

@@ -265,7 +265,9 @@ celery -A DigiLib beat --loglevel=info
 |---|---|---|
 | `POST` | `/api/token/` | Đăng nhập, lấy JWT token |
 | `POST` | `/api/token/refresh/` | Refresh JWT token |
-| `POST` | `/api/user/` | Đăng ký tài khoản mới (luôn là độc giả; tạo thủ thư/admin trong Django Admin) |
+| `POST` | `/api/user/` | Đăng ký tài khoản mới (luôn là độc giả; admin đổi vai trò ở trang **Người dùng**) |
+| `GET` | `/api/user/` | Danh sách người dùng (Admin; lọc bằng `q`, `role`, `is_active`) |
+| `PATCH` | `/api/user/{id}/` | Sửa thông tin, vai trò, khóa hoặc mở khóa tài khoản (Admin) |
 | `POST` | `/api/user/password-reset/` | Gửi email đặt lại mật khẩu |
 | `POST` | `/api/user/password-reset/confirm/` | Đặt mật khẩu mới bằng liên kết trong email |
 
@@ -275,7 +277,9 @@ celery -A DigiLib beat --loglevel=info
 | `GET` | `/api/book/` | Danh sách sách (hỗ trợ filter, search) |
 | `GET` | `/api/book/{id}/` | Chi tiết một cuốn sách |
 | `GET` / `POST` | `/api/category/` | Danh sách thể loại / Tạo thể loại mới (Admin/Thủ thư) |
-| `GET` | `/api/tag/` | Danh sách tags |
+| `PATCH` / `DELETE` | `/api/category/{id}/` | Đổi tên / Xóa thể loại (Admin/Thủ thư; còn sách thì chưa xóa được) |
+| `GET` / `POST` | `/api/tag/` | Danh sách tag / Tạo tag mới (Admin/Thủ thư) |
+| `PATCH` / `DELETE` | `/api/tag/{id}/` | Đổi tên / Xóa tag (Admin/Thủ thư) |
 | `GET` | `/api/collection/` | Danh sách các Bộ sưu tập sách |
 | `GET` | `/api/collection/{id}/` | Chi tiết một Bộ sưu tập |
 
@@ -297,6 +301,7 @@ celery -A DigiLib beat --loglevel=info
 | `GET` | `/api/collection/featured/` | Lấy danh sách bộ sưu tập nổi bật |
 | `GET` | `/api/collection/{id}/` | Chi tiết bộ sưu tập và danh sách sách bên trong |
 | `PATCH` | `/api/collection/{id}/` | Chỉnh sửa tên, mô tả hoặc ảnh bìa bộ sưu tập |
+| `DELETE` | `/api/collection/{id}/` | Xóa bộ sưu tập, sách bên trong vẫn còn |
 | `POST` | `/api/collection/{id}/add-book/` | Thêm một cuốn sách vào bộ sưu tập |
 | `POST` | `/api/collection/{id}/remove-book/` | Rút một cuốn sách khỏi bộ sưu tập |
 
