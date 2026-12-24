@@ -356,7 +356,7 @@ export default function ManageBooksPage() {
       )}
 
       <div className="bg-surface-container-lowest rounded-xl overflow-x-auto shadow-sm border border-outline-variant/30">
-        <table className="w-full text-left">
+        <table className="min-w-[40rem] w-full text-left">
           <thead className="bg-surface-container-low">
             <tr>
               <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest font-[family-name:var(--font-label)]">TÊN SÁCH</th>

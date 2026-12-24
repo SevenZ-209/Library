@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 
 /** Ảnh QR dạng SVG, in ra tem vẫn nét. */
 export function toQrSvg(text: string): Promise<string> {
-  return QRCode.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  return QRCode.toString(text, { type: 'svg', margin: 4, errorCorrectionLevel: 'M' });
 }
 
 /** Đọc mã QR trong một khung hình, hoặc null nếu không có. */
