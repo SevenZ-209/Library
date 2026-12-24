@@ -285,7 +285,7 @@ celery -A DigiLib beat --loglevel=info
 | `POST` | `/api/borrower/` | Độc giả gửi phiếu mượn |
 | `GET` | `/api/borrower/` | Danh sách phiếu mượn của tôi |
 | `POST` | `/api/borrower/{id}/confirm-pickup/` | Thủ thư xác nhận giao sách |
-| `POST` | `/api/borrower/{id}/return/` | Thủ thư nhận lại sách |
+| `POST` | `/api/borrower/{id}/return/` | Thủ thư nhận lại sách. `condition`: `good`, `damaged` hoặc `lost`; hỏng hay mất thì kèm `fee`, `note`, `back_on_shelf` |
 | `POST` | `/api/borrower/{id}/renew/` | Gia hạn sách đang mượn, chưa quá hạn (độc giả gia hạn phiếu của mình, thủ thư gia hạn hộ) |
 | `POST` | `/api/borrower/{id}/cancel/` | Hủy phiếu đang chờ nhận (độc giả hủy phiếu của mình, thủ thư hủy hộ) |
 
@@ -309,6 +309,15 @@ celery -A DigiLib beat --loglevel=info
 
 Có bản rảnh thì người đầu hàng được giữ chỗ ngay, nhận thông báo và email. Không đến nhận đúng hạn thì chuyển người kế tiếp.
 Người đang có sách quá hạn tạm nhường lượt nhưng không mất chỗ.
+
+### Tiền phạt
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/fine/` | Các khoản phạt (độc giả thấy của mình, thủ thư thấy tất cả; lọc bằng `status`, `q`) |
+| `POST` | `/api/fine/{id}/pay/` | Ghi nhận đã thu tiền tại quầy (Admin/Thủ thư) |
+| `POST` | `/api/fine/{id}/waive/` | Miễn khoản phạt (Admin/Thủ thư) |
+
+Phạt trễ tính theo ngày trên lịch khi nhận lại sách. Hệ thống chỉ ghi nhận, không thu tiền trực tuyến.
 
 ### Quy định mượn sách
 | Method | Endpoint | Mô tả |

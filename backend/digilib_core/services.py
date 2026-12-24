@@ -8,10 +8,10 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import Book, BorrowRecord, LibraryPolicy, Notification
+from .models import Book, BorrowRecord, Fine, LibraryPolicy, Notification
 
 LOCAL_TIME_ZONE = ZoneInfo(settings.CELERY_TIMEZONE)
 
@@ -45,10 +45,75 @@ def overdue_records():
         Q(status='overdue') | Q(status='borrowed', due_date__lt=timezone.now()))
 
 
+def format_money(amount):
+    return f'{amount:,}đ'.replace(',', '.')
+
+
+def late_fee(record, policy):
+    """Tiền phạt nếu trả ngay lúc này: tính theo ngày trên lịch, trả trong ngày đến hạn thì không phạt."""
+    if record.status not in ('borrowed', 'overdue'):
+        return 0
+    today = timezone.localdate(timezone=LOCAL_TIME_ZONE)
+    due = timezone.localtime(record.due_date, LOCAL_TIME_ZONE).date()
+    return max(0, (today - due).days) * policy.fine_per_day
+
+
+def unpaid_fines(user):
+    return user.fines.filter(status='unpaid').aggregate(total=Sum('amount'))['total'] or 0
+
+
+def users_blocked_by_fines(policy):
+    return Fine.objects.filter(status='unpaid').order_by().values('user').annotate(
+        total=Sum('amount')).filter(total__gt=policy.max_unpaid_fines).values('user')
+
+
+def take_back(record, condition, fee=0, note='', back_on_shelf=True):
+    """Nhận lại sách hoặc ghi nhận mất sách, tạo các khoản phạt. Gọi trong transaction, sau khi đã khóa phiếu."""
+    fines = []
+    late = late_fee(record, LibraryPolicy.current())
+    if late:
+        fines.append(Fine(record=record, user=record.user, reason='late', amount=late,
+                          note=f'Hạn trả {format_local(record.due_date)}'))
+    if condition != 'good' and fee:
+        fines.append(Fine(record=record, user=record.user, reason=condition, amount=fee, note=note))
+    for fine in fines:
+        fine.save()
+
+    if condition == 'lost':
+        record.status = 'lost'
+    else:
+        record.status = 'returned'
+        record.return_date = timezone.now()
+    record.save(update_fields=['status', 'return_date'])
+
+    if condition == 'good' or (condition == 'damaged' and back_on_shelf):
+        book = release_copy(record.book_id)
+    else:
+        # Bản này không còn cho mượn được: bớt khỏi tổng số, số bản có sẵn giữ nguyên.
+        book = Book.objects.select_for_update().get(pk=record.book_id)
+        book.total_copies -= 1
+        book.save(update_fields=['total_copies', 'updated_date'])
+
+    if fines:
+        total = sum(fine.amount for fine in fines)
+        reasons = ', '.join(f'{fine.get_reason_display().lower()} {format_money(fine.amount)}' for fine in fines)
+        notify(
+            record.user,
+            title='Bạn có khoản phạt mới',
+            message=f'Cuốn "{book.title}": {reasons}. Tổng {format_money(total)}, vui lòng đóng tại quầy thư viện.',
+            subject='[DigiLib] Thông báo tiền phạt',
+        )
+    return book, fines
+
+
 def borrowing_block(user, policy, book):
     """Lý do người dùng chưa được mượn hoặc đặt trước cuốn này, hoặc None. Gọi sau khi đã khóa người dùng."""
     if overdue_records().filter(user=user).exists():
         return "Tài khoản của bạn đang có sách quá hạn. Vui lòng trả sách trước khi mượn thêm!"
+
+    debt = unpaid_fines(user)
+    if debt > policy.max_unpaid_fines:
+        return f"Bạn còn nợ {format_money(debt)} tiền phạt. Vui lòng đóng tại quầy trước khi mượn thêm!"
 
     in_use = user.borrow_records.filter(status__in=['borrowed', 'pending']).count()
     in_use += user.waitlist.filter(status='waiting').exclude(book=book).count()
@@ -72,12 +137,14 @@ def offer_copies(book):
     if book.available_copies <= 0 or not book.active:
         return 0
 
-    # Người đang có sách quá hạn vẫn giữ thứ tự nhưng tạm nhường lượt.
+    policy = LibraryPolicy.current()
+    # Người đang có sách quá hạn hoặc nợ phạt nhiều vẫn giữ thứ tự nhưng tạm nhường lượt.
     entries = book.waitlist.select_related('user').filter(
         status='waiting', user__is_active=True
-    ).exclude(user__in=overdue_records().values('user')).order_by('id')[:book.available_copies]
+    ).exclude(user__in=overdue_records().values('user')).exclude(
+        user__in=users_blocked_by_fines(policy)
+    ).order_by('id')[:book.available_copies]
 
-    policy = LibraryPolicy.current()
     offered = 0
     for entry in entries:
         record = reserve_copy(entry.user, book, policy)

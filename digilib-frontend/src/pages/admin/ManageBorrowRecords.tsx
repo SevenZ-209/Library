@@ -4,7 +4,9 @@ import { borrowService } from '@/services/borrow.service';
 import { useDebounce } from '@/hooks/useDebounce';
 import { Pagination } from '@/components/ui/Pagination';
 import type { BorrowRecord } from '@/types/book.types';
-import { formatDate, getErrorMessage, getTotalPages } from '@/lib/utils';
+import { BORROW_STATUS } from '@/lib/borrowStatus';
+import { formatDate, formatMoney, getErrorMessage, getTotalPages } from '@/lib/utils';
+import { ReturnBookModal } from '@/components/admin/ReturnBookModal';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useUIStore } from '@/stores/uiStore';
@@ -12,11 +14,7 @@ import { Loader2 } from 'lucide-react';
 
 const STATUS_FILTERS = [
   { value: '', label: 'Tất cả trạng thái' },
-  { value: 'pending', label: 'Chờ nhận' },
-  { value: 'borrowed', label: 'Đang mượn' },
-  { value: 'overdue', label: 'Quá hạn' },
-  { value: 'returned', label: 'Đã trả' },
-  { value: 'cancelled', label: 'Đã hủy' },
+  ...Object.entries(BORROW_STATUS).map(([value, { label }]) => ({ value, label })),
 ];
 
 export default function ManageBorrowRecords() {
@@ -28,6 +26,7 @@ export default function ManageBorrowRecords() {
   const [statusFilter, setStatusFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [returning, setReturning] = useState<BorrowRecord | null>(null);
   const { addToast } = useUIStore();
 
   const fetchRecords = useCallback(async () => {
@@ -70,9 +69,6 @@ export default function ManageBorrowRecords() {
 
   const handleConfirmPickup = (id: number) =>
     runAction(id, bookService.confirmPickup, 'Xác nhận giao sách thành công', 'Lỗi khi xác nhận giao sách');
-
-  const handleReturnBook = (id: number) =>
-    runAction(id, bookService.returnBook, 'Duyệt trả sách thành công', 'Lỗi khi duyệt trả sách');
 
   const handleRenew = (id: number) =>
     runAction(id, borrowService.renew, 'Đã gia hạn phiếu mượn', 'Lỗi khi gia hạn');
@@ -184,31 +180,13 @@ export default function ManageBorrowRecords() {
                       ) : (
                         <div className="text-sm text-gray-600">{formatDate(record.due_date)}</div>
                       )}
+                      {record.late_fee > 0 && (
+                        <div className="text-xs text-error">Phạt {formatMoney(record.late_fee)}</div>
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-center">
-                      <Badge
-                        variant={
-                          record.status === 'returned'
-                            ? 'success'
-                            : record.status === 'overdue'
-                            ? 'error'
-                            : record.status === 'cancelled'
-                            ? 'secondary'
-                            : record.status === 'pending'
-                            ? 'secondary'
-                            : 'warning'
-                        }
-                        size="sm"
-                      >
-                        {record.status === 'returned'
-                          ? 'Đã trả'
-                          : record.status === 'overdue'
-                          ? 'Quá hạn'
-                          : record.status === 'cancelled'
-                          ? 'Đã hủy'
-                          : record.status === 'pending'
-                          ? 'Chờ nhận'
-                          : 'Đang mượn'}
+                      <Badge variant={BORROW_STATUS[record.status].variant} size="sm">
+                        {BORROW_STATUS[record.status].label}
                       </Badge>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
@@ -246,10 +224,10 @@ export default function ManageBorrowRecords() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            onClick={() => handleReturnBook(record.id)}
+                            onClick={() => setReturning(record)}
                             disabled={processingId === record.id}
                           >
-                            {processingId === record.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Duyệt trả'}
+                            Nhận trả
                           </Button>
                         </div>
                       )}
@@ -261,6 +239,17 @@ export default function ManageBorrowRecords() {
           </table>
         </div>
       </div>
+
+      {returning && (
+        <ReturnBookModal
+          record={returning}
+          onClose={() => setReturning(null)}
+          onReturned={() => {
+            setReturning(null);
+            fetchRecords();
+          }}
+        />
+      )}
 
       <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
     </div>

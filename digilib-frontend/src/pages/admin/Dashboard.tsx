@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { formatMoney } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
 import { bookService } from '@/services/book.service';
@@ -45,6 +46,13 @@ export default function DashboardPage() {
       </div>
 
       <StatsGrid stats={stats} isLoading={isLoading} />
+
+      {!!stats?.unpaid_fines && (
+        <Link to="/admin/fines" className="flex justify-between items-center gap-4 bg-surface-container-lowest p-5 rounded-xl hover:bg-surface-container-low transition-colors">
+          <span className="font-semibold">Tiền phạt chưa thu</span>
+          <span className="font-headline font-extrabold text-xl text-error">{formatMoney(stats.unpaid_fines)}</span>
+        </Link>
+      )}
 
       <div className="bg-surface-container-low p-4 lg:p-8 rounded-xl h-96">
         <h3 className="font-headline font-extrabold text-xl mb-6">Biểu đồ mượn sách</h3>

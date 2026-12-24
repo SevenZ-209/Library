@@ -1,6 +1,13 @@
 import { api } from './api';
 import type { BorrowRecord, PaginatedResponse } from '@/types/book.types';
 
+export interface ReturnDetails {
+  condition: 'good' | 'damaged' | 'lost';
+  fee?: number;
+  note?: string;
+  back_on_shelf?: boolean;
+}
+
 export const borrowService = {
   /** Toàn bộ phiếu của người đang đăng nhập, gom từ mọi trang. */
   async getMyBorrows(): Promise<BorrowRecord[]> {
@@ -25,6 +32,10 @@ export const borrowService = {
   }): Promise<PaginatedResponse<BorrowRecord>> {
     const response = await api.get<PaginatedResponse<BorrowRecord>>('/api/borrower/', { params });
     return response.data;
+  },
+
+  async returnBook(recordId: number, details: ReturnDetails): Promise<void> {
+    await api.post(`/api/borrower/${recordId}/return/`, details);
   },
 
   async renew(recordId: number): Promise<BorrowRecord> {

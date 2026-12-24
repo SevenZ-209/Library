@@ -32,12 +32,28 @@ export interface BorrowRecord {
   borrow_date: string;
   due_date: string;
   return_date: string | null;
-  status: 'pending' | 'borrowed' | 'returned' | 'overdue' | 'cancelled';
+  status: 'pending' | 'borrowed' | 'returned' | 'overdue' | 'cancelled' | 'lost';
   note: string | null;
   book_id: number;
   book_image?: string | null;
   renewal_count: number;
   renewals_left: number;
+  /** Tiền phạt trễ hạn nếu trả ngay bây giờ. */
+  late_fee: number;
+}
+
+export interface Fine {
+  id: number;
+  record_id: number;
+  username: string;
+  book_title: string;
+  reason: 'late' | 'damaged' | 'lost';
+  amount: number;
+  note: string;
+  status: 'unpaid' | 'paid' | 'waived';
+  created_date: string;
+  settled_date: string | null;
+  settled_by_name?: string;
 }
 
 /** Một lượt đặt trước đang chờ sách về. */
@@ -62,6 +78,7 @@ export interface DashboardStats {
   borrowed_books: number;
   overdue_books: number;
   active_users?: number;
+  unpaid_fines?: number;
   chart_data?: { name: string; borrows: number }[];
 }
 
