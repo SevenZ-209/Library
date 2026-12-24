@@ -231,6 +231,37 @@ class WaitlistEntry(models.Model):
     def position(self):
         return WaitlistEntry.objects.filter(book_id=self.book_id, status='waiting', id__lte=self.id).count()
 
+class Review(models.Model):
+    """Đánh giá của độc giả đã từng mượn sách. Mỗi người một đánh giá cho mỗi cuốn."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reviews')
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='reviews')
+    rating = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    comment = models.TextField(max_length=1000, blank=True)
+    created_date = models.DateTimeField(auto_now_add=True)
+    updated_date = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_date', '-id']
+        constraints = [models.UniqueConstraint(fields=['user', 'book'], name='one_review_per_reader')]
+
+    def __str__(self):
+        return f"{self.user.username} chấm {self.book.title} {self.rating} sao"
+
+
+class Favorite(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='favorites')
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='favorites')
+    created_date = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [models.UniqueConstraint(fields=['user', 'book'], name='one_favorite_per_reader')]
+
+    def __str__(self):
+        return f"{self.user.username} thích {self.book.title}"
+
+
 class Notification(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
     title = models.CharField(max_length=255)

@@ -16,6 +16,9 @@ export function Header() {
   if (!user || user.role === 'reader') {
     navLinks.push({ href: '/my-archive', label: 'Tủ sách của tôi' });
   }
+  if (user) {
+    navLinks.push({ href: '/favorites', label: 'Yêu thích' });
+  }
 
   return (
     <header className={styles.header}>

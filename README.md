@@ -274,7 +274,7 @@ celery -A DigiLib beat --loglevel=info
 ### Sách & Danh mục
 | Method | Endpoint | Mô tả |
 |---|---|---|
-| `GET` | `/api/book/` | Danh sách sách (hỗ trợ filter, search) |
+| `GET` | `/api/book/` | Danh sách sách (tìm bằng `q`, lọc bằng `category_id`, `tag`, `author`, `is_available`) |
 | `GET` | `/api/book/{id}/` | Chi tiết một cuốn sách |
 | `GET` / `POST` | `/api/category/` | Danh sách thể loại / Tạo thể loại mới (Admin/Thủ thư) |
 | `PATCH` / `DELETE` | `/api/category/{id}/` | Đổi tên / Xóa thể loại (Admin/Thủ thư; còn sách thì chưa xóa được) |
@@ -282,6 +282,16 @@ celery -A DigiLib beat --loglevel=info
 | `PATCH` / `DELETE` | `/api/tag/{id}/` | Đổi tên / Xóa tag (Admin/Thủ thư) |
 | `GET` | `/api/collection/` | Danh sách các Bộ sưu tập sách |
 | `GET` | `/api/collection/{id}/` | Chi tiết một Bộ sưu tập |
+
+### Đánh giá, yêu thích, gợi ý
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/review/?book_id={id}` | Đánh giá của một cuốn |
+| `POST` | `/api/review/` | Viết hoặc sửa đánh giá của mình (đã mượn cuốn đó) |
+| `DELETE` | `/api/review/{id}/` | Xóa đánh giá của mình, hoặc của người khác (Admin/Thủ thư) |
+| `POST` / `DELETE` | `/api/book/{id}/favorite/` | Thêm / Bỏ yêu thích |
+| `GET` | `/api/book/favorites/` | Sách yêu thích của tôi |
+| `GET` | `/api/book/recommended/` | Gợi ý theo tác giả, thể loại, tag của sách đã mượn và yêu thích |
 
 ### Mượn / Trả sách *(có Transaction, tự động cập nhật tồn kho)*
 | Method | Endpoint | Mô tả |

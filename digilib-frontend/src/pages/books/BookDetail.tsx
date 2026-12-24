@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { bookService } from '@/services/book.service';
 import { waitlistService } from '@/services/waitlist.service';
+import { BookReviews } from '@/components/books/BookReviews';
+import { Stars } from '@/components/ui/Stars';
 import { Badge } from '@/components/ui/Badge';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
 import { BORROW_STATUS } from '@/lib/borrowStatus';
 import { formatDate, formatDateTime, getErrorMessage, getImageUrl, htmlToText } from '@/lib/utils';
-import type { Book, PublicBorrowRecord, WaitlistEntry } from '@/types/book.types';
+import type { Book, BookPage, PublicBorrowRecord, WaitlistEntry } from '@/types/book.types';
 
 import '@/styles/view-transitions.css';
 
@@ -18,7 +20,7 @@ export default function BookDetailPage() {
   const { isAuthenticated, user } = useAuthStore();
   const { addToast } = useUIStore();
 
-  const [book, setBook] = useState<Book | null>(null);
+  const [book, setBook] = useState<BookPage | null>(null);
   const [relatedBooks, setRelatedBooks] = useState<Book[]>([]);
   const [hasBorrowed, setHasBorrowed] = useState(false);
   const [borrowHistory, setBorrowHistory] = useState<PublicBorrowRecord[]>([]);
@@ -84,6 +86,26 @@ export default function BookDetailPage() {
       return false;
     }
     return true;
+  };
+
+  const refreshBook = async () => {
+    if (book) setBook(await bookService.getBook(book.id));
+  };
+
+  const handleToggleFavorite = async () => {
+    if (!isAuthenticated) {
+      navigate('/login');
+      return;
+    }
+    if (!book) return;
+    const isFavorite = !book.is_favorite;
+    setBook({ ...book, is_favorite: isFavorite });
+    try {
+      await bookService.setFavorite(book.id, isFavorite);
+    } catch {
+      setBook({ ...book, is_favorite: !isFavorite });
+      addToast('Không lưu được. Vui lòng thử lại.', 'error');
+    }
   };
 
   const handleJoinWaitlist = async () => {
@@ -191,7 +213,7 @@ export default function BookDetailPage() {
           <div className="flex flex-col gap-2">
 
             <div className="flex items-center gap-3 mb-2">
-              <Badge variant="secondary">{book.category_name}</Badge>
+              {book.category_name && <Badge variant="secondary">{book.category_name}</Badge>}
               <div className="flex items-center gap-1.5 px-3 py-1 bg-surface-container-high rounded-full">
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -210,16 +232,23 @@ export default function BookDetailPage() {
             <p className="text-xl text-on-surface-variant font-medium flex items-center gap-2 mt-2">
               <span className="text-primary font-bold">Tác giả:</span> {book.author}
             </p>
+            {book.average_rating !== null && (
+              <p className="flex items-center gap-2 text-on-surface-variant">
+                <Stars value={book.average_rating} className="text-xl" />
+                {book.average_rating.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} ({book.review_count} đánh giá)
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2 py-4">
             {book.tags.map((tag) => (
-              <span
+              <Link
                 key={tag}
-                className="px-4 py-2 bg-surface-container-low text-on-surface-variant rounded-full text-sm font-semibold hover:bg-surface-container-highest transition-colors cursor-default"
+                to={`/?tag=${encodeURIComponent(tag)}`}
+                className="px-4 py-2 bg-surface-container-low text-on-surface-variant rounded-full text-sm font-semibold hover:bg-surface-container-highest transition-colors"
               >
                 {tag}
-              </span>
+              </Link>
             ))}
           </div>
 
@@ -263,6 +292,20 @@ export default function BookDetailPage() {
               )}
             </button>
             )}
+            <button
+              type="button"
+              onClick={handleToggleFavorite}
+              aria-pressed={book.is_favorite}
+              aria-label="Yêu thích"
+              title={book.is_favorite ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích'}
+              className={`w-14 h-14 rounded-full flex items-center justify-center bg-surface-container-high hover:bg-surface-container-highest transition-colors ${
+                book.is_favorite ? 'text-error' : 'text-on-surface-variant'
+              }`}
+            >
+              <span className="material-symbols-outlined" style={{ fontVariationSettings: `'FILL' ${book.is_favorite ? 1 : 0}` }}>
+                favorite
+              </span>
+            </button>
             {book.available_copies === 0 && !waitlistEntry && !hasBorrowed && (
               <p className="text-sm text-on-surface-variant">
                 Sách đang hết{book.waiting_count > 0 ? `, có ${book.waiting_count} người đang chờ` : ''}. Khi có sách,
@@ -358,6 +401,8 @@ export default function BookDetailPage() {
         </section>
       )}
 
+
+      <BookReviews key={book.id} book={book} onChanged={refreshBook} />
 
       {relatedBooks.length > 0 && (
         <section className="mb-12">

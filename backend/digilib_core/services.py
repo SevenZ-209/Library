@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Case, Count, IntegerField, OuterRef, Q, Subquery, Sum, When
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .models import Book, BookCopy, BorrowRecord, Fine, LibraryPolicy, Notification
@@ -226,3 +227,33 @@ def cancel_reservation(record):
     record.status = 'cancelled'
     record.save(update_fields=['status'])
     return release_copy(record.book_id)
+
+
+# Phiếu đã thật sự giao sách, khác với giữ chỗ rồi hủy.
+READ_STATUSES = ('borrowed', 'overdue', 'returned', 'lost')
+
+
+def has_read(user, book):
+    return user.is_authenticated and user.borrow_records.filter(book=book, status__in=READ_STATUSES).exists()
+
+
+def recommend_books(user, books, limit=10):
+    """Gợi ý sách giống những cuốn đã mượn hoặc yêu thích: cùng tác giả 3 điểm, cùng thể loại 2, mỗi tag chung 1.
+
+    Chưa có lịch sử thì trả về rỗng.
+    """
+    borrowed = BorrowRecord.objects.filter(user=user).exclude(status='cancelled').values('book')
+    known = Book.objects.filter(Q(pk__in=borrowed) | Q(favorites__user=user))
+    authors = set(known.values_list('author', flat=True))
+    categories = set(known.exclude(category=None).values_list('category', flat=True))
+    tags = set(known.exclude(tags=None).values_list('tags', flat=True))
+    if not authors:
+        return books.none()
+
+    shared_tags = Book.tags.through.objects.filter(
+        book=OuterRef('pk'), tag__in=tags).order_by().values('book').annotate(total=Count('pk')).values('total')
+    return books.exclude(pk__in=known.values('pk')).annotate(
+        score=Case(When(author__in=authors, then=3), default=0)
+        + Case(When(category__in=categories, then=2), default=0)
+        + Coalesce(Subquery(shared_tags, output_field=IntegerField()), 0)
+    ).filter(score__gt=0).order_by('-score', '-borrow_count', '-id')[:limit]

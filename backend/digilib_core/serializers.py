@@ -7,7 +7,7 @@ from rest_framework.exceptions import ValidationError
 from . import services
 from .models import (
     Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook, LibraryPolicy,
-    WaitlistEntry, Fine, BookCopy,
+    WaitlistEntry, Fine, BookCopy, Review,
 )
 
 
@@ -64,6 +64,9 @@ class BookDetailSerializer(serializers.ModelSerializer):
     )
 
     waiting_count = serializers.IntegerField(read_only=True)
+    average_rating = serializers.FloatField(read_only=True)
+    review_count = serializers.IntegerField(read_only=True)
+    is_favorite = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Book
@@ -72,8 +75,38 @@ class BookDetailSerializer(serializers.ModelSerializer):
             'category', 'category_name',
             'description', 'image','tags',
             'total_copies', 'available_copies', 'waiting_count',
+            'average_rating', 'review_count', 'is_favorite',
             'created_date', 'updated_date'
         ]
+
+class ReviewSerializer(serializers.ModelSerializer):
+    reviewer_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Review
+        fields = ['id', 'reviewer_name', 'rating', 'comment', 'created_date', 'updated_date']
+
+    def get_reviewer_name(self, obj):
+        return f'{obj.user.last_name} {obj.user.first_name}'.strip() or obj.user.username
+
+
+class BookPageSerializer(BookDetailSerializer):
+    """Trang chi tiết sách: thêm phần của riêng người đang xem."""
+
+    can_review = serializers.SerializerMethodField()
+    my_review = serializers.SerializerMethodField()
+
+    class Meta(BookDetailSerializer.Meta):
+        fields = BookDetailSerializer.Meta.fields + ['can_review', 'my_review']
+
+    def get_can_review(self, obj):
+        return services.has_read(self.context['request'].user, obj)
+
+    def get_my_review(self, obj):
+        user = self.context['request'].user
+        review = obj.reviews.select_related('user').filter(user=user).first() if user.is_authenticated else None
+        return ReviewSerializer(review).data if review else None
+
 
 class BorrowRecordSerializer(serializers.ModelSerializer):
     borrower_name = serializers.ReadOnlyField(source='user.username')

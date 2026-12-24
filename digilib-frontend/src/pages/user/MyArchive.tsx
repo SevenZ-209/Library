@@ -199,6 +199,7 @@ export default function MyArchivePage() {
         <p className="text-on-surface-variant text-lg max-w-2xl">
           Bạn đang có <span className="font-semibold text-primary">{borrowedCount}</span> cuốn sách chờ đọc.
         </p>
+        <Link to="/favorites" className="inline-block mt-3 font-semibold text-primary hover:underline">Xem sách yêu thích</Link>
       </header>
 
       {fines.length > 0 && (

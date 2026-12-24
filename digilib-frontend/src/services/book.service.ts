@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { Book, BorrowRecord, PaginatedResponse, PublicBorrowRecord, DashboardStats } from '@/types/book.types';
+import type { Book, BookPage, BorrowRecord, PaginatedResponse, PublicBorrowRecord, DashboardStats } from '@/types/book.types';
 
 export const bookService = {
   async getBooks(params?: {
@@ -7,6 +7,7 @@ export const bookService = {
     category_id?: number;
     is_available?: boolean;
     author?: string;
+    tag?: string;
     ordering?: string;
     page?: number;
   }): Promise<PaginatedResponse<Book>> {
@@ -14,8 +15,23 @@ export const bookService = {
     return response.data;
   },
 
-  async getBook(id: number): Promise<Book> {
-    const response = await api.get<Book>(`/api/book/${id}/`);
+  async getBook(id: number): Promise<BookPage> {
+    const response = await api.get<BookPage>(`/api/book/${id}/`);
+    return response.data;
+  },
+
+  async getFavorites(page: number): Promise<PaginatedResponse<Book>> {
+    const response = await api.get<PaginatedResponse<Book>>('/api/book/favorites/', { params: { page } });
+    return response.data;
+  },
+
+  async setFavorite(id: number, isFavorite: boolean): Promise<void> {
+    await api.request({ url: `/api/book/${id}/favorite/`, method: isFavorite ? 'post' : 'delete' });
+  },
+
+  /** Sách giống những cuốn đã mượn hoặc yêu thích; rỗng khi chưa có lịch sử. */
+  async getRecommended(): Promise<Book[]> {
+    const response = await api.get<Book[]>('/api/book/recommended/');
     return response.data;
   },
 
