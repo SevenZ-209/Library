@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useBorrowStore } from '@/stores/borrowStore';
 import { useUIStore } from '@/stores/uiStore';
-import { formatDate, getErrorMessage, getImageUrl } from '@/lib/utils';
+import { formatDate, formatDateTime, getErrorMessage, getImageUrl } from '@/lib/utils';
 import type { BorrowRecord } from '@/types/book.types';
 import '@/styles/view-transitions.css';
 
@@ -265,7 +265,7 @@ export default function MyArchivePage() {
                     <div className="flex justify-between items-center">
                       <span>{record.status === 'pending' ? 'Giữ chỗ đến' : 'Hạn trả'}</span>
                       <span className={`font-medium ${record.status === 'overdue' ? 'text-error' : 'text-on-surface'}`}>
-                        {record.status === 'pending' ? new Date(record.due_date).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : record.status === 'cancelled' ? '--/--/----' : formatDate(record.due_date)}
+                        {record.status === 'pending' ? formatDateTime(record.due_date) : record.status === 'cancelled' ? '--/--/----' : formatDate(record.due_date)}
                       </span>
                     </div>
                   </div>

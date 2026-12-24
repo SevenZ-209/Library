@@ -299,6 +299,12 @@ celery -A DigiLib beat --loglevel=info
 | `POST` | `/api/collection/{id}/add-book/` | Thêm một cuốn sách vào bộ sưu tập |
 | `POST` | `/api/collection/{id}/remove-book/` | Rút một cuốn sách khỏi bộ sưu tập |
 
+### Quy định mượn sách
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/policy/` | Quy định hiện tại: số cuốn tối đa, giờ giữ chỗ, số ngày mượn |
+| `PATCH` | `/api/policy/` | Sửa quy định (chỉ Admin), hoặc vào trang **Quy định mượn** |
+
 ### Thống kê & Thông báo
 | Method | Endpoint | Mô tả |
 |---|---|---|

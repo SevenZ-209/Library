@@ -24,5 +24,6 @@ r.register('collection', views.CollectionViewSet, basename='collection')
 
 urlpatterns = [
     path('', root_view, name='root'),
+    path('api/policy/', views.LibraryPolicyView.as_view(), name='policy'),
     path('api/', include(r.urls)),
 ]

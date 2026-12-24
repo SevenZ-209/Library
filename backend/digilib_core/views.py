@@ -13,14 +13,17 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework import viewsets, generics, permissions, status, parsers, mixins
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from django.db.models import Q
 
 from digilib_core import serializers, paginators
-from digilib_core.models import Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook
-from digilib_core.permissions import IsLibrarianOrAdmin
+from digilib_core.models import (
+    Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook, LibraryPolicy
+)
+from digilib_core.permissions import IsAdmin, IsLibrarianOrAdmin
 from digilib_core.serializers import BorrowRecordSerializer, CollectionSerializer
 from digilib_core.throttles import PasswordResetThrottle
 
@@ -29,6 +32,22 @@ logger = logging.getLogger(__name__)
 
 def index(request):
     return HttpResponse("Hello, world. You're at the polls index.")
+
+class LibraryPolicyView(APIView):
+    """Ai cũng xem được quy định mượn, chỉ admin được sửa."""
+
+    def get_permissions(self):
+        return [IsAdmin()] if self.request.method == 'PATCH' else [permissions.AllowAny()]
+
+    def get(self, request):
+        return Response(serializers.LibraryPolicySerializer(LibraryPolicy.current()).data)
+
+    def patch(self, request):
+        s = serializers.LibraryPolicySerializer(LibraryPolicy.current(), data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        s.save()
+        return Response(s.data)
+
 
 class CategoryView(viewsets.ViewSet, generics.ListAPIView, generics.CreateAPIView):
     queryset = Category.objects.all()
@@ -287,6 +306,7 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
     def create(self, request, *args, **kwargs):
         # Khóa dòng user để hai yêu cầu gửi cùng lúc không vượt giới hạn mượn.
         user = User.objects.select_for_update().get(pk=request.user.pk)
+        policy = LibraryPolicy.current()
         book_id = request.data.get('book_id')
 
         has_overdue = BorrowRecord.objects.filter(
@@ -308,10 +328,10 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             status__in=['borrowed', 'pending']
         ).count()
 
-        if active_borrows_count >= 3:
+        if active_borrows_count >= policy.max_active_borrows:
             return Response(
-                {
-                    "detail": "Bạn đã đạt giới hạn mượn (đang giữ chỗ/mượn tối đa 3 cuốn). Vui lòng trả hoặc hủy sách cũ!"},
+                {"detail": f"Bạn đã đạt giới hạn mượn (đang giữ chỗ/mượn tối đa {policy.max_active_borrows} cuốn). "
+                           "Vui lòng trả hoặc hủy sách cũ!"},
                 status=status.HTTP_403_FORBIDDEN
             )
 
@@ -334,7 +354,7 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
         book.available_copies -= 1
         book.save()
 
-        temp_due_date = timezone.now() + timedelta(hours=24)
+        temp_due_date = timezone.now() + timedelta(hours=policy.hold_hours)
 
         record = BorrowRecord.objects.create(
             user=user,
@@ -362,7 +382,7 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
 
         record.status = 'borrowed'
 
-        record.due_date = timezone.now() + timedelta(days=14)
+        record.due_date = timezone.now() + timedelta(days=LibraryPolicy.current().loan_days)
         record.save()
 
         return Response({

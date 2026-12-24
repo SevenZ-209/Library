@@ -2,6 +2,7 @@ from ckeditor_uploader.fields import RichTextUploadingField
 from cloudinary.models import CloudinaryField
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q, F, CheckConstraint
 
@@ -25,6 +26,34 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.username
+
+class LibraryPolicy(models.Model):
+    """Quy định mượn sách, chỉ có một dòng. Lấy bằng LibraryPolicy.current()."""
+
+    max_active_borrows = models.PositiveSmallIntegerField(
+        'Số cuốn được giữ chỗ hoặc mượn cùng lúc', default=3,
+        validators=[MinValueValidator(1), MaxValueValidator(50)])
+    hold_hours = models.PositiveSmallIntegerField(
+        'Số giờ giữ chỗ chờ đến nhận', default=24,
+        validators=[MinValueValidator(1), MaxValueValidator(720)])
+    loan_days = models.PositiveSmallIntegerField(
+        'Số ngày được mượn', default=14,
+        validators=[MinValueValidator(1), MaxValueValidator(365)])
+    updated_date = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = 'Quy định mượn sách'
+
+    def __str__(self):
+        return 'Quy định mượn sách'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]
 
 class Tag(BaseModel):
     name = models.CharField(max_length=255)
