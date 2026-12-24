@@ -167,7 +167,7 @@ export default function CollectionsPage() {
               Chưa có bộ sưu tập nào
             </h3>
             <p className="text-on-surface-variant">
-              Hãy tạo bộ sưu tập đầu tiên của bạn!
+              {isAdminOrLibrarian ? 'Hãy tạo bộ sưu tập đầu tiên của bạn!' : 'Thủ thư sẽ sớm thêm bộ sưu tập mới.'}
             </p>
           </div>
         ) : (

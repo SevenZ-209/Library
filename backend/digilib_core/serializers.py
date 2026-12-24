@@ -1,5 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import translation
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -89,10 +90,12 @@ class PublicBorrowHistorySerializer(serializers.ModelSerializer):
 
 
 def check_password_strength(password, user=None):
-    try:
-        validate_password(password, user)
-    except DjangoValidationError as error:
-        raise serializers.ValidationError(error.messages)
+    # Giao diện dùng tiếng Việt nên lấy bản dịch có sẵn của Django cho các câu báo lỗi
+    with translation.override('vi'):
+        try:
+            validate_password(password, user)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages)
 
 
 class UserSerializer(serializers.ModelSerializer):

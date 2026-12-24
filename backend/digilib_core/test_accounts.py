@@ -45,7 +45,7 @@ class RegistrationTest(TestCase):
     def test_weak_password_rejected(self):
         response = self.register(password='123')
         self.assertEqual(response.status_code, 400)
-        self.assertIn('password', response.data)
+        self.assertIn('Mật khẩu này quá phổ biến.', response.data['password'])
         self.assertFalse(User.objects.filter(username='nguoimoi').exists())
 
     def test_update_profile(self):
