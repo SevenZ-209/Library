@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { bookService } from '@/services/book.service';
+import { waitlistService } from '@/services/waitlist.service';
 import { Badge } from '@/components/ui/Badge';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
 import { formatDate, formatDateTime, getErrorMessage, getImageUrl, htmlToText } from '@/lib/utils';
-import type { Book, PublicBorrowRecord } from '@/types/book.types';
+import type { Book, PublicBorrowRecord, WaitlistEntry } from '@/types/book.types';
 
 import '@/styles/view-transitions.css';
 
@@ -22,6 +23,7 @@ export default function BookDetailPage() {
   const [borrowHistory, setBorrowHistory] = useState<PublicBorrowRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isBorrowing, setIsBorrowing] = useState(false);
+  const [waitlistEntry, setWaitlistEntry] = useState<WaitlistEntry | null>(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const relatedRef = useRef<HTMLDivElement>(null);
 
@@ -56,18 +58,65 @@ export default function BookDetailPage() {
     fetchBookData();
   }, [id, addToast]);
 
-  const handleBorrow = async () => {
+  const isReader = isAuthenticated && user?.role === 'reader';
+
+  useEffect(() => {
+    setWaitlistEntry(null);
+    if (!isReader || !id) return;
+    let isCurrent = true;
+    waitlistService
+      .getEntries(parseInt(id))
+      .then((entries) => isCurrent && setWaitlistEntry(entries[0] ?? null))
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [id, isReader]);
+
+  const canBorrow = () => {
     if (!isAuthenticated) {
       navigate('/login');
-      return;
+      return false;
     }
-
-    if (user?.role !== 'reader') {
+    if (!isReader) {
       addToast('Chỉ tài khoản độc giả mới có thể mượn sách.', 'warning');
-      return;
+      return false;
     }
+    return true;
+  };
 
-    if (!book) return;
+  const handleJoinWaitlist = async () => {
+    if (!canBorrow() || !book) return;
+    setIsBorrowing(true);
+    try {
+      const entry = await waitlistService.join(book.id);
+      setWaitlistEntry(entry);
+      setBook({ ...book, waiting_count: book.waiting_count + 1 });
+      addToast(`Đã đặt trước. Bạn đứng thứ ${entry.position} trong hàng chờ, khi có sách chúng tôi sẽ báo.`, 'success');
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Không đặt trước được. Vui lòng thử lại.'), 'error');
+    } finally {
+      setIsBorrowing(false);
+    }
+  };
+
+  const handleLeaveWaitlist = async () => {
+    if (!book || !waitlistEntry) return;
+    setIsBorrowing(true);
+    try {
+      await waitlistService.leave(waitlistEntry.id);
+      setWaitlistEntry(null);
+      setBook({ ...book, waiting_count: book.waiting_count - 1 });
+      addToast('Đã hủy đặt trước', 'success');
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Không hủy được. Vui lòng thử lại.'), 'error');
+    } finally {
+      setIsBorrowing(false);
+    }
+  };
+
+  const handleBorrow = async () => {
+    if (!canBorrow() || !book) return;
 
     try {
       setIsBorrowing(true);
@@ -174,10 +223,25 @@ export default function BookDetailPage() {
           </div>
 
 
-          <div className="flex items-center gap-4 mt-4">
+          <div className="flex flex-wrap items-center gap-4 mt-4">
+            {waitlistEntry && book.available_copies === 0 ? (
+              <>
+                <p className="flex items-center gap-2 font-semibold text-primary">
+                  <span className="material-symbols-outlined">hourglass_top</span>
+                  Bạn đứng thứ {waitlistEntry.position} trong hàng chờ
+                </p>
+                <button
+                  onClick={handleLeaveWaitlist}
+                  disabled={isBorrowing}
+                  className="px-6 py-3 rounded-full bg-error/10 text-error hover:bg-error/20 font-semibold text-sm transition-colors disabled:opacity-50"
+                >
+                  Hủy đặt trước
+                </button>
+              </>
+            ) : (
             <button
-              onClick={handleBorrow}
-              disabled={book.available_copies === 0 || isBorrowing || hasBorrowed}
+              onClick={book.available_copies > 0 || hasBorrowed ? handleBorrow : handleJoinWaitlist}
+              disabled={isBorrowing || hasBorrowed}
               className="w-full sm:w-auto px-10 py-4 bg-gradient-to-br from-primary to-primary-container text-on-primary font-headline font-bold rounded-full shadow-lg hover:shadow-primary/20 transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {isBorrowing ? (
@@ -192,11 +256,18 @@ export default function BookDetailPage() {
                 </>
               ) : (
                 <>
-                  {book.available_copies > 0 ? 'Mượn sách' : 'Hết sách'}
+                  {book.available_copies > 0 ? 'Mượn sách' : 'Đặt trước'}
                   <span className="material-symbols-outlined text-sm">arrow_forward</span>
                 </>
               )}
             </button>
+            )}
+            {book.available_copies === 0 && !waitlistEntry && !hasBorrowed && (
+              <p className="text-sm text-on-surface-variant">
+                Sách đang hết{book.waiting_count > 0 ? `, có ${book.waiting_count} người đang chờ` : ''}. Khi có sách,
+                chúng tôi giữ cho bạn và gửi thông báo.
+              </p>
+            )}
           </div>
 
           {book.description && (

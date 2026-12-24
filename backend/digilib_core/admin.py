@@ -3,7 +3,7 @@ from django.db.models import Count
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.utils.safestring import mark_safe
-from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy
+from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 
@@ -110,3 +110,10 @@ class CollectionBookAdmin(admin.ModelAdmin):
 
 
 admin.site.register(Tag)
+
+
+@admin.register(WaitlistEntry)
+class WaitlistEntryAdmin(admin.ModelAdmin):
+    list_display = ['id', 'user', 'book', 'status', 'created_date']
+    list_filter = ['status']
+    search_fields = ['user__username', 'book__title']

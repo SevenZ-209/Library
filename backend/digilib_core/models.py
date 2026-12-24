@@ -130,11 +130,30 @@ class BorrowRecord(models.Model):
     def __str__(self):
         return f"{self.user.username} mượn {self.book.title}"
 
-    def cancel_reservation(self):
-        """Hủy phiếu đang chờ và trả lại bản sách. Gọi trong transaction, sau khi đã khóa phiếu."""
-        self.status = 'cancelled'
-        self.save(update_fields=['status'])
-        Book.objects.filter(pk=self.book_id).update(available_copies=F('available_copies') + 1)
+class WaitlistEntry(models.Model):
+    """Độc giả đặt trước một cuốn đang hết. Thứ tự trong hàng là thứ tự id."""
+
+    STATUS_CHOICES = (
+        ('waiting', 'Đang chờ'),
+        ('offered', 'Đã được giữ sách'),
+        ('cancelled', 'Đã hủy'),
+    )
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='waitlist')
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='waitlist')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='waiting')
+    created_date = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+        indexes = [models.Index(fields=['book', 'status'])]
+
+    def __str__(self):
+        return f"{self.user.username} chờ {self.book.title}"
+
+    @property
+    def position(self):
+        return WaitlistEntry.objects.filter(book_id=self.book_id, status='waiting', id__lte=self.id).count()
 
 class Notification(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')

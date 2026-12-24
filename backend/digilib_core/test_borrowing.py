@@ -104,7 +104,8 @@ class ScheduledTaskTest(BorrowingBase):
         late = self.record('borrowed', due=now - timedelta(days=2))
         soon = self.record('borrowed', due=now + timedelta(hours=5))
         self.record('borrowed', due=now + timedelta(days=9))
-        self.assertEqual(tasks.check_overdue_books_and_notify(), 'Processed 1 overdue and 1 due soon records.')
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(tasks.check_overdue_books_and_notify(), 'Processed 1 overdue and 1 due soon records.')
         late.refresh_from_db()
         soon.refresh_from_db()
         self.assertEqual((late.status, soon.status), ('overdue', 'borrowed'))

@@ -1,38 +1,12 @@
 from datetime import timedelta
-from zoneinfo import ZoneInfo
 
 from celery import shared_task
-from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
-from .models import BorrowRecord, Notification
-
-LOCAL_TIME_ZONE = ZoneInfo(settings.CELERY_TIMEZONE)
-
-
-def format_local(value, pattern='%d/%m/%Y'):
-    return timezone.localtime(value, LOCAL_TIME_ZONE).strftime(pattern)
-
-
-def notify(record, title, message, subject, body):
-    Notification.objects.create(user=record.user, title=title, message=message)
-
-    if record.user.email:
-        send_mail(
-            subject=subject,
-            message=f'''Chào {record.user.username},
-
-{body}
-
-Trân trọng,
-Đội ngũ DigiLib
-''',
-            from_email=settings.EMAIL_HOST_USER,
-            recipient_list=[record.user.email],
-            fail_silently=True,
-        )
+from .models import Book, BorrowRecord, WaitlistEntry
+from .services import cancel_reservation, format_local, notify, offer_copies
 
 
 @shared_task
@@ -49,7 +23,7 @@ def check_overdue_books_and_notify():
         overdue_count += 1
         due = format_local(record.due_date)
         notify(
-            record,
+            record.user,
             title='Cảnh báo quá hạn trả sách',
             message=f'Cuốn sách "{record.book.title}" của bạn đã quá hạn trả ({due}). Vui lòng trả sách sớm nhất có thể.',
             subject='[DigiLib] Cảnh báo quá hạn trả sách!',
@@ -62,7 +36,7 @@ Vui lòng mang sách đến trả tại thư viện trong thời gian sớm nh�
         due_soon_count += 1
         due = format_local(record.due_date, '%d/%m/%Y %H:%M')
         notify(
-            record,
+            record.user,
             title='Sắp đến hạn trả sách',
             message=f'Cuốn sách "{record.book.title}" sẽ đến hạn trả lúc {due}.',
             subject='[DigiLib] Nhắc nhở sắp đến hạn trả sách!',
@@ -87,13 +61,26 @@ def expire_pending_reservations():
             if record is None:
                 continue
 
-            record.cancel_reservation()
-            Notification.objects.create(
-                user=record.user,
+            cancel_reservation(record)
+            notify(
+                record.user,
                 title='Giữ chỗ đã hết hạn',
                 message=f'Bạn chưa đến nhận cuốn "{record.book.title}" trước {format_local(record.due_date, "%H:%M %d/%m/%Y")} '
-                        'nên phiếu giữ chỗ đã được hủy.'
+                        'nên phiếu giữ chỗ đã được hủy.',
             )
             cancelled_count += 1
 
     return f"Cancelled {cancelled_count} expired reservations."
+
+
+@shared_task
+def offer_waiting_books():
+    """Quét sách còn bản rảnh mà vẫn có người chờ, ví dụ sau khi sửa số bản trong trang Admin."""
+    waiting = WaitlistEntry.objects.filter(book=OuterRef('pk'), status='waiting')
+    book_ids = Book.objects.filter(Exists(waiting), active=True, available_copies__gt=0).values_list('pk', flat=True)
+
+    offered = 0
+    for pk in list(book_ids):
+        with transaction.atomic():
+            offered += offer_copies(Book.objects.select_for_update().get(pk=pk))
+    return f"Offered {offered} waiting books."

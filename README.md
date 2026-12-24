@@ -300,6 +300,16 @@ celery -A DigiLib beat --loglevel=info
 | `POST` | `/api/collection/{id}/add-book/` | Thêm một cuốn sách vào bộ sưu tập |
 | `POST` | `/api/collection/{id}/remove-book/` | Rút một cuốn sách khỏi bộ sưu tập |
 
+### Đặt trước khi hết sách
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/waitlist/` | Các lượt đang chờ (độc giả thấy của mình, thủ thư thấy tất cả; lọc bằng `book_id`) |
+| `POST` | `/api/waitlist/` | Xếp hàng chờ một cuốn đang hết |
+| `DELETE` | `/api/waitlist/{id}/` | Rời hàng chờ |
+
+Có bản rảnh thì người đầu hàng được giữ chỗ ngay, nhận thông báo và email. Không đến nhận đúng hạn thì chuyển người kế tiếp.
+Người đang có sách quá hạn tạm nhường lượt nhưng không mất chỗ.
+
 ### Quy định mượn sách
 | Method | Endpoint | Mô tả |
 |---|---|---|
