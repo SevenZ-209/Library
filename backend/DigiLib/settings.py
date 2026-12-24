@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -18,17 +20,19 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / '.env')
 
-from django.conf.global_settings import AUTH_USER_MODEL
-
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-changeme-in-production')
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'True') == 'True'
+
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = os.environ.get('SECRET_KEY', '')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured('Phải đặt biến môi trường SECRET_KEY khi DEBUG=False.')
+    SECRET_KEY = 'django-insecure-chi-dung-khi-phat-trien-tren-may-ca-nhan'
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
 
@@ -128,7 +132,7 @@ JAZZMIN_SETTINGS = {
 
     "copyright": "Khoa Le",
 
-    "search_model": ["auth.User", "digilib_core.Book"],
+    "search_model": ["digilib_core.User", "digilib_core.Book"],
 
     "custom_links": {
         "digilib_core": [{
@@ -189,23 +193,29 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:5174",
     "http://localhost",
     "http://localhost:80",
-    "https://7rzh97dg-5173.asse.devtunnels.ms",
-    "https://7rzh97dg-8000.asse.devtunnels.ms",
-] + [o for o in _cors_extra.split(',') if o.strip()]
+] + [o.strip() for o in _cors_extra.split(',') if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
+
+# Địa chỉ frontend, dùng để tạo liên kết trong email đặt lại mật khẩu
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173')
 
 # Celery Configuration
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'amqp://guest:guest@localhost:5672//')
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'
-CELERY_TIMEZONE = 'UTC'
+# Giờ Việt Nam, để lịch 8h bên dưới đúng là 8h sáng.
+CELERY_TIMEZONE = 'Asia/Ho_Chi_Minh'
 
 from celery.schedules import crontab
 CELERY_BEAT_SCHEDULE = {
-    'check_overdue_books_every_minute': {
+    'check_overdue_books_every_morning': {
         'task': 'digilib_core.tasks.check_overdue_books_and_notify',
         'schedule': crontab(minute=0, hour=8),
-        },
+    },
+    'expire_pending_reservations_every_15_minutes': {
+        'task': 'digilib_core.tasks.expire_pending_reservations',
+        'schedule': crontab(minute='*/15'),
+    },
 }
 
 # Email Configuration (SMTP Gmail)

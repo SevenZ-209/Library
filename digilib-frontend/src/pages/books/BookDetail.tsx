@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { bookService } from '@/services/book.service';
 import { Badge } from '@/components/ui/Badge';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
-import { formatDate, getImageUrl } from '@/lib/utils';
-import type { Book, BorrowRecord } from '@/types/book.types';
+import { formatDate, getErrorMessage, getImageUrl, htmlToText } from '@/lib/utils';
+import type { Book, PublicBorrowRecord } from '@/types/book.types';
 
 import '@/styles/view-transitions.css';
 
@@ -19,9 +19,11 @@ export default function BookDetailPage() {
   const [book, setBook] = useState<Book | null>(null);
   const [relatedBooks, setRelatedBooks] = useState<Book[]>([]);
   const [hasBorrowed, setHasBorrowed] = useState(false);
-  const [borrowHistory, setBorrowHistory] = useState<BorrowRecord[]>([]);
+  const [borrowHistory, setBorrowHistory] = useState<PublicBorrowRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isBorrowing, setIsBorrowing] = useState(false);
+  const [showAllHistory, setShowAllHistory] = useState(false);
+  const relatedRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -30,15 +32,20 @@ export default function BookDetailPage() {
 
     const fetchBookData = async () => {
       setIsLoading(true);
+      setHasBorrowed(false);
+      setShowAllHistory(false);
       try {
-        const [bookData, historyData, relatedData] = await Promise.all([
+        const [bookData, historyData] = await Promise.all([
           bookService.getBook(numericId),
           bookService.getBorrowHistory(numericId),
-          bookService.getBooks({ category_id: 0 }),
         ]);
         setBook(bookData);
         setBorrowHistory(historyData);
-        setRelatedBooks(relatedData.results.filter((b) => b.id !== numericId).slice(0, 4));
+
+        const relatedData = bookData.category
+          ? await bookService.getBooks({ category_id: bookData.category })
+          : { results: [] };
+        setRelatedBooks(relatedData.results.filter((b) => b.id !== numericId).slice(0, 8));
       } catch {
         addToast('Không thể tải thông tin sách', 'error');
       } finally {
@@ -67,12 +74,9 @@ export default function BookDetailPage() {
       await bookService.borrowBook(book.id);
       addToast('Giữ chỗ thành công! Vui lòng đến quầy nhận sách trong 24h.', 'success');
       setHasBorrowed(true);
+      setBook({ ...book, available_copies: book.available_copies - 1 });
     } catch (err) {
-      const errorMsg =
-        typeof err === 'object' && err !== null && 'response' in err
-          ? (err as { response?: { data?: { detail?: string } } }).response?.data?.detail
-          : undefined;
-      addToast(errorMsg || 'Không thể gửi yêu cầu mượn. Vui lòng thử lại.', 'error');
+      addToast(getErrorMessage(err, 'Không thể gửi yêu cầu mượn. Vui lòng thử lại.'), 'error');
     } finally {
       setIsBorrowing(false);
     }
@@ -201,7 +205,7 @@ export default function BookDetailPage() {
                 Giới thiệu
               </h3>
               <div className="text-lg text-on-surface-variant leading-relaxed font-[family-name:var(--font-body)] space-y-4">
-                <p>{book.description}</p>
+                <p className="whitespace-pre-line">{htmlToText(book.description)}</p>
               </div>
             </div>
           )}
@@ -232,10 +236,14 @@ export default function BookDetailPage() {
                 Timeline hành trình của cuốn sách này.
               </p>
             </div>
-            <button className="text-primary font-bold text-sm hover:underline flex items-center gap-1">
-              Xem tất cả
-              <span className="material-symbols-outlined text-xs">open_in_new</span>
-            </button>
+            {borrowHistory.length > 5 && (
+              <button
+                onClick={() => setShowAllHistory((shown) => !shown)}
+                className="text-primary font-bold text-sm hover:underline"
+              >
+                {showAllHistory ? 'Thu gọn' : `Xem tất cả (${borrowHistory.length})`}
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto">
@@ -253,7 +261,7 @@ export default function BookDetailPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10">
-                {borrowHistory.slice(0, 5).map((record) => (
+                {borrowHistory.slice(0, showAllHistory ? undefined : 5).map((record) => (
                   <tr
                     key={record.id}
                     className="hover:bg-surface-container-high transition-colors group"
@@ -299,25 +307,34 @@ export default function BookDetailPage() {
                 Sách liên quan
               </h3>
             <div className="flex gap-2">
-              <button className="p-2 rounded-full bg-surface-container-high text-on-surface hover:bg-primary hover:text-on-primary transition-all shadow-sm">
+              <button
+                aria-label="Cuộn sang trái"
+                onClick={() => relatedRef.current?.scrollBy({ left: -300, behavior: 'smooth' })}
+                className="p-2 rounded-full bg-surface-container-high text-on-surface hover:bg-primary hover:text-on-primary transition-all shadow-sm"
+              >
                 <span className="material-symbols-outlined">chevron_left</span>
               </button>
-              <button className="p-2 rounded-full bg-surface-container-high text-on-surface hover:bg-primary hover:text-on-primary transition-all shadow-sm">
+              <button
+                aria-label="Cuộn sang phải"
+                onClick={() => relatedRef.current?.scrollBy({ left: 300, behavior: 'smooth' })}
+                className="p-2 rounded-full bg-surface-container-high text-on-surface hover:bg-primary hover:text-on-primary transition-all shadow-sm"
+              >
                 <span className="material-symbols-outlined">chevron_right</span>
               </button>
             </div>
           </div>
 
-          <div className="flex gap-6 overflow-x-auto pb-8 snap-x no-scrollbar">
+          <div ref={relatedRef} className="flex gap-6 overflow-x-auto pb-8 snap-x no-scrollbar">
             {relatedBooks.map((relBook) => (
-              <div
+              <Link
                 key={relBook.id}
-                className="min-w-[280px] group snap-start"
+                to={`/book/${relBook.id}`}
+                className="w-[280px] shrink-0 group snap-start"
               >
                 <div className="aspect-[2/3] bg-surface-container-lowest rounded-xl overflow-hidden mb-4 transition-transform group-hover:scale-[1.02] duration-300">
                   {relBook.image ? (
                     <img
-                      src={relBook.image}
+                      src={getImageUrl(relBook.image)}
                       alt={relBook.title}
                       className="w-full h-full object-cover"
                     />
@@ -331,7 +348,7 @@ export default function BookDetailPage() {
                   {relBook.title}
                 </h4>
                 <p className="text-sm text-on-surface-variant">{relBook.author}</p>
-              </div>
+              </Link>
             ))}
           </div>
         </section>

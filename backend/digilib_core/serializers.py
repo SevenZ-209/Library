@@ -1,3 +1,5 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -13,6 +15,31 @@ class BookSerializer(serializers.ModelSerializer):
     class Meta:
         model = Book
         fields = ['id', 'title', 'author', 'category', 'description', 'image', 'total_copies', 'available_copies', 'tags']
+
+    def validate(self, attrs):
+        book = self.instance
+        total = attrs.get('total_copies', book.total_copies if book else 1)
+
+        if total < 0:
+            raise ValidationError({'total_copies': 'Tổng số bản không được là số âm.'})
+
+        if 'available_copies' in attrs:
+            available = attrs['available_copies']
+            if available < 0:
+                raise ValidationError({'available_copies': 'Số bản có sẵn không được là số âm.'})
+            if available > total:
+                raise ValidationError({'available_copies': 'Số bản có sẵn không được lớn hơn tổng số bản sách.'})
+        else:
+            # Không gửi số bản có sẵn: giữ nguyên số bản đang cho mượn.
+            lent = book.total_copies - book.available_copies if book else 0
+            available = total - lent
+            if available < 0:
+                raise ValidationError({
+                    'total_copies': f'Đang có {lent} bản được giữ chỗ hoặc cho mượn, tổng số bản không được nhỏ hơn.'
+                })
+
+        attrs['available_copies'] = available
+        return attrs
 
 class BookDetailSerializer(serializers.ModelSerializer):
     category_name = serializers.ReadOnlyField(source='category.name')
@@ -53,15 +80,34 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
             return obj.book.image.url
         return None
 
+class PublicBorrowHistorySerializer(serializers.ModelSerializer):
+    """Lịch sử mượn cho người xem bất kỳ: không lộ tên và số điện thoại độc giả."""
+
+    class Meta:
+        model = BorrowRecord
+        fields = ['id', 'borrow_date', 'due_date', 'return_date', 'status']
+
+
+def check_password_strength(password, user=None):
+    try:
+        validate_password(password, user)
+    except DjangoValidationError as error:
+        raise serializers.ValidationError(error.messages)
+
+
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'first_name', 'last_name', 'username', 'email', 'password', 'phone', 'avatar', 'role']
         extra_kwargs = {
             'password': {'write_only': True},
-            'role': {'required': False},
+            'role': {'read_only': True},
             'email': {'required': False}
         }
+
+    def validate_password(self, value):
+        check_password_strength(value)
+        return value
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -78,7 +124,6 @@ class UserSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
     def create(self, validated_data):
-        role = validated_data.get('role', 'reader')
         password = validated_data.pop('password', None)
 
         instance = self.Meta.model(**validated_data)
@@ -87,9 +132,18 @@ class UserSerializer(serializers.ModelSerializer):
             instance.set_password(password)
 
         instance.is_active = True
-        instance.role = role
         instance.save()
         return instance
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(write_only=True)
+
 
 class TagSerializer(serializers.ModelSerializer):
     class Meta:

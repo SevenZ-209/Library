@@ -43,7 +43,7 @@ class Command(BaseCommand):
                 category=random.choice(cat_objs),
                 description=f"<p>{fake.paragraph(nb_sentences=5)}</p>",
                 total_copies=total,
-                available_copies=random.randint(0, total),
+                available_copies=total,
             )
 
             random_tags = random.sample(tag_objs, k=random.randint(1, 3))
@@ -65,6 +65,15 @@ class Command(BaseCommand):
             fake_borrow_date = timezone.now() - timedelta(days=random.randint(1, 40))
             fake_due_date = fake_borrow_date + timedelta(days=14)
             current_status = random.choice(statuses)
+            book = random.choice(books)
+
+            # Phiếu đang mượn/quá hạn phải trừ vào kho, nếu không duyệt trả sẽ vượt tổng số bản.
+            if current_status != 'returned':
+                if book.available_copies == 0:
+                    current_status = 'returned'
+                else:
+                    book.available_copies -= 1
+                    book.save(update_fields=['available_copies'])
 
             fake_return_date = None
             if current_status == 'returned':
@@ -72,7 +81,7 @@ class Command(BaseCommand):
 
             br = BorrowRecord.objects.create(
                 user=test_user,
-                book=random.choice(books),
+                book=book,
                 due_date=fake_due_date,
                 status=current_status,
                 note=fake.sentence() if random.random() > 0.5 else ''

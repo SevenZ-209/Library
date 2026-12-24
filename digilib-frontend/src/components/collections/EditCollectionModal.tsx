@@ -48,7 +48,7 @@ export default function EditCollectionModal({ collection, onClose, onSuccess }: 
   }, [searchTerm]);
 
   const handleStageBook = (book: Book) => {
-    const isAlreadyInDB = collection.books?.some((cb: any) => cb.book_id === book.id);
+    const isAlreadyInDB = collection.books?.some((cb) => cb.book_id === book.id);
     const isAlreadyStaged = stagedBooks.some(b => b.id === book.id);
 
     if (isAlreadyInDB || isAlreadyStaged) {
@@ -171,7 +171,7 @@ export default function EditCollectionModal({ collection, onClose, onSuccess }: 
                   ) : searchResults.length > 0 ? (
                     <div className="max-h-60 overflow-y-auto">
                       {searchResults.map((book) => {
-                        const isAlreadyInDB = collection.books?.some((cb: any) => cb.book_id === book.id);
+                        const isAlreadyInDB = collection.books?.some((cb) => cb.book_id === book.id);
                         const isStaged = stagedBooks.some(b => b.id === book.id);
                         return (
                           <button

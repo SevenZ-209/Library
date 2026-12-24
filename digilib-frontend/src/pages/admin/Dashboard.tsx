@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -15,7 +15,7 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
 
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
       const statsData = await bookService.getDashboardStats();
@@ -26,7 +26,7 @@ export default function DashboardPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [addToast]);
 
   useEffect(() => {
     if (user?.role === 'librarian') {
@@ -34,7 +34,7 @@ export default function DashboardPage() {
       return;
     }
     fetchData();
-  }, [user, navigate]);
+  }, [user, navigate, fetchData]);
 
 
 

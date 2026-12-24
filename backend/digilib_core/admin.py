@@ -27,12 +27,15 @@ class CategoryAdmin(admin.ModelAdmin):
     search_fields = ['name']
 
 @admin.register(User)
-class UserAdmin(admin.ModelAdmin):
+class UserAdmin(BaseUserAdmin):
     list_display = ('id', 'username', 'first_name', 'last_name', 'email', 'role', 'show_avatar', 'is_active')
     list_filter = ('role', 'is_active')
     search_fields = ('username', 'email')
     fieldsets = BaseUserAdmin.fieldsets + (
-        ('Thông tin bổ sung', {'fields': ('avatar', 'role')}),
+        ('Thông tin bổ sung', {'fields': ('avatar', 'phone', 'role')}),
+    )
+    add_fieldsets = BaseUserAdmin.add_fieldsets + (
+        ('Thông tin bổ sung', {'fields': ('email', 'phone', 'role')}),
     )
 
     def show_avatar(self, obj):

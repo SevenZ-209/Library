@@ -1,12 +1,12 @@
 import { api } from './api';
+import { tokenStorage } from '@/lib/tokenStorage';
 import type { User, LoginRequest, LoginResponse, RegisterRequest } from '@/types/auth.types';
 
 export const authService = {
-  async login(credentials: LoginRequest): Promise<LoginResponse> {
+  async login(credentials: LoginRequest, remember = true): Promise<LoginResponse> {
     const response = await api.post<LoginResponse>('/api/token/', credentials);
     const { access, refresh } = response.data;
-    localStorage.setItem('accessToken', access);
-    localStorage.setItem('refreshToken', refresh);
+    tokenStorage.save(access, refresh, remember);
     return response.data;
   },
 
@@ -25,8 +25,21 @@ export const authService = {
     return response.data;
   },
 
+  async requestPasswordReset(email: string): Promise<string> {
+    const response = await api.post<{ detail: string }>('/api/user/password-reset/', { email });
+    return response.data.detail;
+  },
+
+  async confirmPasswordReset(uid: string, token: string, newPassword: string): Promise<string> {
+    const response = await api.post<{ detail: string }>('/api/user/password-reset/confirm/', {
+      uid,
+      token,
+      new_password: newPassword,
+    });
+    return response.data.detail;
+  },
+
   logout() {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
+    tokenStorage.clear();
   },
 };

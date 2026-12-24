@@ -16,10 +16,10 @@ services:
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: librarydb
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-Hxjdjdn863}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Hay dat DB_PASSWORD trong file .env}
       MYSQL_ROOT_HOST: "%"
       MYSQL_USER: ${DB_USER:-digilib}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-digilib123}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Hay dat DB_PASSWORD trong file .env}
     volumes:
       - mysql_data:/var/lib/mysql
     ports:
@@ -64,20 +64,24 @@ services:
     container_name: digilib_backend
     restart: unless-stopped
     env_file:
-      - ./backend/.env
+      - path: ./.env
+        required: false
+      - path: ./backend/.env
+        required: false
     environment:
       # Database
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-librarydb}
       DB_USER: root
-      DB_PASSWORD: ${DB_PASSWORD:-Hxjdjdn863}
+      DB_PASSWORD: ${DB_PASSWORD:?Hay dat DB_PASSWORD trong file .env}
       # Celery Broker
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
       # Django
       DJANGO_SETTINGS_MODULE: DigiLib.settings
       ALLOWED_HOSTS: "*"
       DEBUG: ${DEBUG:-True}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
     volumes:
       - ./backend:/app               # hot-reload trong dev
       - media_data:/app/media
@@ -104,13 +108,16 @@ services:
     container_name: digilib_celery_worker
     restart: unless-stopped
     env_file:
-      - ./backend/.env
+      - path: ./.env
+        required: false
+      - path: ./backend/.env
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-librarydb}
       DB_USER: root
-      DB_PASSWORD: ${DB_PASSWORD:-Hxjdjdn863}
+      DB_PASSWORD: ${DB_PASSWORD:?Hay dat DB_PASSWORD trong file .env}
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
       DJANGO_SETTINGS_MODULE: DigiLib.settings
     volumes:
@@ -126,7 +133,7 @@ services:
       - digilib_net
 
   # ----------------------------------------------------------
-  # 5. CELERY BEAT (lập lịch: 8h sáng mỗi ngày)
+  # 5. CELERY BEAT (lập lịch: nhắc hạn 8h sáng, hủy giữ chỗ hết hạn mỗi 15 phút)
   # ----------------------------------------------------------
   celery_beat:
     build:
@@ -135,13 +142,16 @@ services:
     container_name: digilib_celery_beat
     restart: unless-stopped
     env_file:
-      - ./backend/.env
+      - path: ./.env
+        required: false
+      - path: ./backend/.env
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-librarydb}
       DB_USER: root
-      DB_PASSWORD: ${DB_PASSWORD:-Hxjdjdn863}
+      DB_PASSWORD: ${DB_PASSWORD:?Hay dat DB_PASSWORD trong file .env}
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
       DJANGO_SETTINGS_MODULE: DigiLib.settings
     volumes:
@@ -182,13 +192,16 @@ services:
     profiles:
       - test
     env_file:
-      - ./backend/.env
+      - path: ./.env
+        required: false
+      - path: ./backend/.env
+        required: false
     environment:
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-librarydb}
       DB_USER: root
-      DB_PASSWORD: ${DB_PASSWORD:-Hxjdjdn863}
+      DB_PASSWORD: ${DB_PASSWORD:?Hay dat DB_PASSWORD trong file .env}
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672//
       DJANGO_SETTINGS_MODULE: DigiLib.settings
     volumes:

@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+
 export function Footer() {
   return (
     <footer className="bg-surface-container-low py-12 px-8 mt-auto">
@@ -7,34 +9,19 @@ export function Footer() {
             DigiLib
           </span>
           <p className="font-body text-sm leading-relaxed text-on-surface-variant">
-            © 2024 The Curated Archive. A Living Gallery of Knowledge.
+            © {new Date().getFullYear()} The Curated Archive. A Living Gallery of Knowledge.
           </p>
         </div>
         <div className="flex flex-wrap gap-6 md:justify-end">
-          <a
-            href="#"
-            className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors"
-          >
-            Legal
-          </a>
-          <a
-            href="#"
-            className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors"
-          >
-            Accessibility
-          </a>
-          <a
-            href="#"
-            className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors"
-          >
-            Provenance
-          </a>
-          <a
-            href="#"
-            className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors"
-          >
-            Contact
-          </a>
+          <Link to="/" className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors">
+            Trang chủ
+          </Link>
+          <Link to="/collections" className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors">
+            Bộ sưu tập
+          </Link>
+          <Link to="/my-archive" className="font-body text-sm text-on-surface-variant hover:text-primary transition-colors">
+            Tủ sách của tôi
+          </Link>
         </div>
       </div>
     </footer>

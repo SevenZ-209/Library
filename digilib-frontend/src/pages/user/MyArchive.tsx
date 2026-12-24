@@ -2,17 +2,34 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useBorrowStore } from '@/stores/borrowStore';
-import { formatDate, getImageUrl } from '@/lib/utils';
+import { useUIStore } from '@/stores/uiStore';
+import { formatDate, getErrorMessage, getImageUrl } from '@/lib/utils';
+import type { BorrowRecord } from '@/types/book.types';
 import '@/styles/view-transitions.css';
 
-type TabType = 'borrowed' | 'returned' | 'overdue';
+type TabType = 'borrowed' | 'returned' | 'overdue' | 'cancelled';
 
 export default function MyArchivePage() {
   const { isAuthenticated, user } = useAuthStore();
-  const { records, fetchRecords, isLoading } = useBorrowStore();
+  const { records, fetchRecords, cancelRecord, isLoading } = useBorrowStore();
+  const { addToast } = useUIStore();
   const [activeTab, setActiveTab] = useState<TabType>('borrowed');
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
   const isAdminOrLibrarian = user?.role === 'admin' || user?.role === 'librarian';
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated && !isAdminOrLibrarian) {
+      fetchRecords();
+    }
+  }, [isAuthenticated, isAdminOrLibrarian, fetchRecords]);
 
   if (isAdminOrLibrarian) {
     return (
@@ -23,19 +40,19 @@ export default function MyArchivePage() {
       </div>
     );
   }
-  
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 60000);
-    return () => clearInterval(timer);
-  }, []);
 
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetchRecords();
+  const handleCancel = async (record: BorrowRecord) => {
+    if (!window.confirm(`Hủy giữ chỗ cuốn "${record.book_title}"?`)) return;
+    setCancellingId(record.id);
+    try {
+      await cancelRecord(record.id);
+      addToast('Đã hủy giữ chỗ', 'success');
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Không hủy được. Vui lòng thử lại.'), 'error');
+    } finally {
+      setCancellingId(null);
     }
-  }, [isAuthenticated, fetchRecords]);
+  };
 
   const filteredRecords = records.filter((record) => {
     switch (activeTab) {
@@ -45,6 +62,8 @@ export default function MyArchivePage() {
         return record.status === 'returned';
       case 'overdue':
         return record.status === 'overdue';
+      case 'cancelled':
+        return record.status === 'cancelled';
       default:
         return true;
     }
@@ -60,14 +79,16 @@ export default function MyArchivePage() {
         return { label: 'Đã trả', class: 'bg-surface-container-highest/90 backdrop-blur-md text-on-surface-variant' };
       case 'overdue':
         return { label: 'Quá hạn', class: 'bg-error/90 backdrop-blur-md text-on-error' };
+      case 'cancelled':
+        return { label: 'Đã hủy', class: 'bg-surface-container-highest/90 backdrop-blur-md text-on-surface-variant' };
       default:
         return { label: status, class: 'bg-surface-container text-on-surface-variant' };
     }
   };
 
-  const getProgressPercentage = (record: any) => {
+  const getProgressPercentage = (record: BorrowRecord) => {
     if (record.status === 'returned') return 100;
-    if (record.status === 'pending') return 0;
+    if (record.status === 'pending' || record.status === 'cancelled') return 0;
 
     const start = new Date(record.borrow_date).getTime();
     const end = new Date(record.due_date).getTime();
@@ -85,7 +106,7 @@ export default function MyArchivePage() {
     return 'bg-primary';
   };
 
-  const getProgressLabel = (record: any) => {
+  const getProgressLabel = (record: BorrowRecord) => {
     if (record.status === 'returned') {
       return { 
         text: 'Ngày trả thực tế', 
@@ -95,6 +116,9 @@ export default function MyArchivePage() {
     }
     if (record.status === 'pending') {
       return { text: 'Trạng thái', days: 'Chờ thủ thư giao sách', color: 'text-secondary' };
+    }
+    if (record.status === 'cancelled') {
+      return { text: 'Trạng thái', days: 'Đã hủy giữ chỗ', color: 'text-on-surface-variant' };
     }
     if (record.status === 'overdue') {
       const overdueDays = Math.ceil((now - new Date(record.due_date).getTime()) / (1000 * 60 * 60 * 24));
@@ -144,6 +168,7 @@ export default function MyArchivePage() {
           { key: 'borrowed' as TabType, label: 'Đang mượn', count: records.filter(r => r.status === 'borrowed' || r.status === 'pending').length },
           { key: 'returned' as TabType, label: 'Đã trả', count: records.filter(r => r.status === 'returned').length },
           { key: 'overdue' as TabType, label: 'Quá hạn', count: records.filter(r => r.status === 'overdue').length },
+          { key: 'cancelled' as TabType, label: 'Đã hủy', count: records.filter(r => r.status === 'cancelled').length },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -234,13 +259,13 @@ export default function MyArchivePage() {
                     <div className="flex justify-between items-center">
                       <span>Ngày mượn</span>
                       <span className="text-on-surface">
-                        {record.status === 'pending' ? 'Đang đợi xác nhận' : formatDate(record.borrow_date)}
+                        {record.status === 'pending' ? 'Đang đợi xác nhận' : record.status === 'cancelled' ? '--/--/----' : formatDate(record.borrow_date)}
                       </span>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span>Hạn trả</span>
+                      <span>{record.status === 'pending' ? 'Giữ chỗ đến' : 'Hạn trả'}</span>
                       <span className={`font-medium ${record.status === 'overdue' ? 'text-error' : 'text-on-surface'}`}>
-                        {record.status === 'pending' ? '--/--/----' : formatDate(record.due_date)}
+                        {record.status === 'pending' ? new Date(record.due_date).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : record.status === 'cancelled' ? '--/--/----' : formatDate(record.due_date)}
                       </span>
                     </div>
                   </div>
@@ -266,6 +291,15 @@ export default function MyArchivePage() {
                   >
                     Xem sách
                   </Link>
+                  {record.status === 'pending' && (
+                    <button
+                      onClick={() => handleCancel(record)}
+                      disabled={cancellingId === record.id}
+                      className="flex-1 py-2.5 rounded-full bg-error/10 text-error hover:bg-error/20 transition-colors text-sm font-semibold disabled:opacity-50"
+                    >
+                      {cancellingId === record.id ? 'Đang hủy...' : 'Hủy giữ chỗ'}
+                    </button>
+                  )}
                 </div>
               </article>
             );
@@ -283,9 +317,10 @@ export default function MyArchivePage() {
             {activeTab === 'borrowed' && 'Bạn chưa mượn cuốn sách nào. Hãy khám phá thư viện ngay!'}
             {activeTab === 'returned' && 'Bạn chưa trả cuốn sách nào.'}
             {activeTab === 'overdue' && 'Tuyệt vời! Bạn không có sách quá hạn nào.'}
+            {activeTab === 'cancelled' && 'Bạn chưa hủy phiếu giữ chỗ nào.'}
           </p>
           <Link
-            to="/books"
+            to="/"
             className="inline-flex items-center gap-2 px-8 py-3 bg-primary text-on-primary rounded-full font-semibold hover:bg-primary/90 transition-colors"
           >
             <span className="material-symbols-outlined">explore</span>

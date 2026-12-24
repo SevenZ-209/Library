@@ -45,7 +45,7 @@ DigiLib là hệ thống quản lý thư viện hiện đại gồm **Backend RE
 
 ### Bước 1 — Cấu hình biến môi trường
 
-File `DigiLib/.env` chứa toàn bộ secrets. Đảm bảo file này có đủ các biến sau:
+Sao chép `.env.docker.example` thành `.env` (cùng cấp `docker-compose.yml`, cần Docker Compose 2.24+) rồi điền giá trị thật. `DB_PASSWORD` là bắt buộc:
 
 ```ini
 # Django
@@ -206,8 +206,10 @@ venv\Scripts\activate        # Windows
 # source venv/bin/activate   # macOS/Linux
 
 # 2. Cài thư viện
-cd DigiLib
+cd backend
 pip install -r requirements.txt
+
+# Sao chép .env.example thành .env rồi điền thông tin MySQL
 
 # 3. Tạo database MySQL tên 'librarydb', sau đó chạy migration
 python manage.py migrate
@@ -232,6 +234,9 @@ Backend chạy tại: `http://127.0.0.1:8000/`
 cd digilib-frontend
 npm install
 npm run dev
+
+npm test        # Unit test
+npm run lint
 ```
 
 Frontend chạy tại: `http://localhost:5173/`
@@ -260,15 +265,17 @@ celery -A DigiLib beat --loglevel=info
 |---|---|---|
 | `POST` | `/api/token/` | Đăng nhập, lấy JWT token |
 | `POST` | `/api/token/refresh/` | Refresh JWT token |
-| `POST` | `/api/users/` | Đăng ký tài khoản mới |
+| `POST` | `/api/user/` | Đăng ký tài khoản mới (luôn là độc giả; tạo thủ thư/admin trong Django Admin) |
+| `POST` | `/api/user/password-reset/` | Gửi email đặt lại mật khẩu |
+| `POST` | `/api/user/password-reset/confirm/` | Đặt mật khẩu mới bằng liên kết trong email |
 
 ### Sách & Danh mục
 | Method | Endpoint | Mô tả |
 |---|---|---|
-| `GET` | `/api/books/` | Danh sách sách (hỗ trợ filter, search) |
-| `GET` | `/api/books/{id}/` | Chi tiết một cuốn sách |
+| `GET` | `/api/book/` | Danh sách sách (hỗ trợ filter, search) |
+| `GET` | `/api/book/{id}/` | Chi tiết một cuốn sách |
 | `GET` / `POST` | `/api/category/` | Danh sách thể loại / Tạo thể loại mới (Admin/Thủ thư) |
-| `GET` | `/api/tags/` | Danh sách tags |
+| `GET` | `/api/tag/` | Danh sách tags |
 | `GET` | `/api/collection/` | Danh sách các Bộ sưu tập sách |
 | `GET` | `/api/collection/{id}/` | Chi tiết một Bộ sưu tập |
 
@@ -279,6 +286,7 @@ celery -A DigiLib beat --loglevel=info
 | `GET` | `/api/borrower/` | Danh sách phiếu mượn của tôi |
 | `POST` | `/api/borrower/{id}/confirm-pickup/` | Thủ thư xác nhận giao sách |
 | `POST` | `/api/borrower/{id}/return/` | Thủ thư nhận lại sách |
+| `POST` | `/api/borrower/{id}/cancel/` | Hủy phiếu đang chờ nhận (độc giả hủy phiếu của mình, thủ thư hủy hộ) |
 
 ### Bộ sưu tập (Collections)
 | Method | Endpoint | Mô tả |
@@ -294,9 +302,9 @@ celery -A DigiLib beat --loglevel=info
 ### Thống kê & Thông báo
 | Method | Endpoint | Mô tả |
 |---|---|---|
-| `GET` | `/api/notifications/` | Thông báo của người dùng |
-| `POST` | `/api/notifications/mark-all-read/` | Đánh dấu tất cả đã đọc |
-| `GET` | `/api/books/dashboard-stats/` | Thống kê tổng quan (Admin) |
+| `GET` | `/api/notification/` | Thông báo của người dùng |
+| `POST` | `/api/notification/mark-all-read/` | Đánh dấu tất cả đã đọc |
+| `GET` | `/api/book/dashboard-stats/` | Thống kê tổng quan (Admin/Thủ thư) |
 
 > 📖 Xem đầy đủ tại Swagger UI: `http://localhost:8000/swagger/`
 

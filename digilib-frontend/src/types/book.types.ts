@@ -32,9 +32,16 @@ export interface BorrowRecord {
   due_date: string;
   return_date: string | null;
   status: 'pending' | 'borrowed' | 'returned' | 'overdue' | 'cancelled';
-  note: string;
+  note: string | null;
+  book_id: number;
   book_image?: string | null;
 }
+
+/** Bản công khai của lịch sử mượn: API không trả tên và số điện thoại độc giả. */
+export type PublicBorrowRecord = Pick<
+  BorrowRecord,
+  'id' | 'borrow_date' | 'due_date' | 'return_date' | 'status'
+>;
 
 export interface DashboardStats {
   total_books: number;

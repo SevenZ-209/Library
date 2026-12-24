@@ -1,6 +1,7 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/lib/utils';
+import { ToastContainer } from '@/components/ui/Toast';
 
 
 const getNavItems = (role: string | undefined) => {
@@ -83,12 +84,12 @@ export function AdminLayout() {
             className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-error hover:bg-error/5 transition-all duration-200"
           >
             <span className="material-symbols-outlined">logout</span>
-            <span className="text-sm font-medium font-[family-name:var(--font-label)]">Sign Out</span>
+            <span className="text-sm font-medium font-[family-name:var(--font-label)]">Đăng xuất</span>
           </button>
         </div>
       </aside>
 
-      <main className="ml-64 flex-1 min-h-screen">
+      <main className="ml-64 flex-1 min-w-0 min-h-screen">
 
         <header className="sticky top-0 z-30 bg-teal-50/85 backdrop-blur-xl flex justify-between items-center w-full px-8 py-4 border-b border-teal-100/50">
           <div className="flex items-center gap-2">
@@ -136,6 +137,7 @@ export function AdminLayout() {
 
         <Outlet />
       </main>
+      <ToastContainer />
     </div>
   );
 }

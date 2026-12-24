@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '@/services/api';
 import type { AxiosError } from 'axios';
 import { cn } from '@/lib/utils';
+import { tokenStorage } from '@/lib/tokenStorage';
 import { useLocation } from 'react-router-dom';
 
 interface Notification {
@@ -21,7 +22,7 @@ export function NotificationDropdown() {
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchNotifications = useCallback(async () => {
-    const token = localStorage.getItem('accessToken');
+    const token = tokenStorage.getAccess();
     if (!token) {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       return;
@@ -60,7 +61,7 @@ export function NotificationDropdown() {
   }, [location]);
 
   const handleMarkAllAsRead = async () => {
-    const token = localStorage.getItem('accessToken');
+    const token = tokenStorage.getAccess();
     if (!token) return;
     
     try {

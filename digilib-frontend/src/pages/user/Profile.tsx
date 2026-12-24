@@ -2,28 +2,35 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
-import { bookService } from '@/services/book.service';
+import { borrowService } from '@/services/borrow.service';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { formatDate, getErrorMessage } from '@/lib/utils';
 import type { BorrowRecord } from '@/types/book.types';
 
 export default function ProfilePage() {
-  const { user, logout } = useAuthStore();
+  const { user, logout, updateProfile } = useAuthStore();
   const { addToast } = useUIStore();
   const navigate = useNavigate();
   
   const [myRecords, setMyRecords] = useState<BorrowRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', phone: '' });
+  const isLoggedIn = user !== null;
+  const isReader = user?.role === 'reader';
 
   useEffect(() => {
-    if (!user) {
+    if (!isLoggedIn) {
       navigate('/login');
       return;
     }
+    if (!isReader) return;
 
     const fetchMyRecords = async () => {
       try {
-        const data: any = await bookService.getAllBorrowRecords();
-        setMyRecords(Array.isArray(data) ? data : (data.results || []));
+        setMyRecords(await borrowService.getMyBorrows());
       } catch {
         addToast('Không thể tải lịch sử mượn sách', 'error');
       } finally {
@@ -32,9 +39,33 @@ export default function ProfilePage() {
     };
 
     fetchMyRecords();
-  }, [user, navigate, addToast]);
+  }, [isLoggedIn, isReader, navigate, addToast]);
 
   if (!user) return null;
+
+  const startEditing = () => {
+    setForm({
+      first_name: user.first_name,
+      last_name: user.last_name,
+      email: user.email,
+      phone: user.phone ?? '',
+    });
+    setIsEditing(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+    try {
+      await updateProfile(form);
+      addToast('Đã lưu hồ sơ', 'success');
+      setIsEditing(false);
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Không lưu được hồ sơ. Vui lòng thử lại.'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto px-6 py-12 space-y-8 pb-32">
@@ -66,6 +97,12 @@ export default function ProfilePage() {
             </button>
           )}
           <button
+            onClick={startEditing}
+            className="px-6 py-3 rounded-full bg-surface-container-high text-on-surface font-bold hover:bg-surface-container-highest transition-colors"
+          >
+            Sửa hồ sơ
+          </button>
+          <button
             onClick={() => { logout(); navigate('/'); }}
             className="px-6 py-3 rounded-full bg-error/10 text-error font-bold hover:bg-error/20 transition-colors"
           >
@@ -74,12 +111,44 @@ export default function ProfilePage() {
         </div>
       </div>
 
+      {isEditing && (
+        <form
+          onSubmit={handleSave}
+          className="bg-surface-container-lowest p-8 rounded-3xl shadow-sm border border-outline-variant/30 grid grid-cols-1 md:grid-cols-2 gap-6"
+        >
+          {([
+            ['first_name', 'Họ', 'text', 150],
+            ['last_name', 'Tên', 'text', 150],
+            ['email', 'Email', 'email', 254],
+            ['phone', 'Số điện thoại', 'tel', 15],
+          ] as const).map(([name, label, type, maxLength]) => (
+            <div key={name}>
+              <label htmlFor={name} className="block text-xs font-bold text-on-surface-variant uppercase mb-2">
+                {label}
+              </label>
+              <input
+                id={name}
+                type={type}
+                maxLength={maxLength}
+                value={form[name]}
+                onChange={(e) => setForm({ ...form, [name]: e.target.value })}
+                className="w-full px-4 py-3 bg-surface-container-highest border-none rounded-lg text-on-surface focus:ring-2 focus:ring-primary outline-none transition-all"
+              />
+            </div>
+          ))}
+          <div className="md:col-span-2 flex justify-end gap-3">
+            <Button type="button" variant="ghost" onClick={() => setIsEditing(false)}>Hủy</Button>
+            <Button type="submit" isLoading={isSaving}>Lưu</Button>
+          </div>
+        </form>
+      )}
+
       {user.role === 'reader' && (
       <div className="bg-surface-container-lowest rounded-3xl shadow-sm border border-outline-variant/30 overflow-hidden">
         <div className="p-6 border-b border-outline-variant/30">
           <h2 className="font-headline font-extrabold text-xl text-on-surface flex items-center gap-2">
             <span className="material-symbols-outlined text-primary">menu_book</span>
-            Sách tôi đang mượn
+            Lịch sử mượn sách
           </h2>
         </div>
 
@@ -96,6 +165,7 @@ export default function ProfilePage() {
               <thead className="bg-surface-container-low">
                 <tr>
                   <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase">Mã Phiếu</th>
+                  <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase">Sách</th>
                   <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase">Ngày mượn</th>
                   <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase">Trạng thái</th>
                   <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase">Hạn trả</th>
@@ -107,8 +177,9 @@ export default function ProfilePage() {
                     <td className="px-6 py-4">
                       <span className="font-mono font-bold text-primary bg-primary/10 px-2 py-1 rounded">#{record.id}</span>
                     </td>
+                    <td className="px-6 py-4 text-sm font-medium text-on-surface">{record.book_title}</td>
                     <td className="px-6 py-4 text-sm text-on-surface">
-                      {new Date(record.borrow_date).toLocaleDateString('vi-VN')}
+                      {formatDate(record.borrow_date)}
                     </td>
                     <td className="px-6 py-4">
                       <Badge variant={
@@ -124,7 +195,7 @@ export default function ProfilePage() {
                       </Badge>
                     </td>
                     <td className="px-6 py-4 text-sm font-bold text-on-surface-variant">
-                      {new Date(record.due_date).toLocaleDateString('vi-VN')}
+                      {record.status === 'cancelled' ? '—' : formatDate(record.due_date)}
                     </td>
                   </tr>
                 ))}

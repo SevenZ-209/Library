@@ -1,66 +1,83 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { bookService } from '@/services/book.service';
+import { borrowService } from '@/services/borrow.service';
+import { useDebounce } from '@/hooks/useDebounce';
+import { Pagination } from '@/components/ui/Pagination';
 import type { BorrowRecord } from '@/types/book.types';
-import { formatDate } from '@/lib/utils';
+import { formatDate, getErrorMessage, getTotalPages } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useUIStore } from '@/stores/uiStore';
 import { Loader2 } from 'lucide-react';
+
+const STATUS_FILTERS = [
+  { value: '', label: 'Tất cả trạng thái' },
+  { value: 'pending', label: 'Chờ nhận' },
+  { value: 'borrowed', label: 'Đang mượn' },
+  { value: 'overdue', label: 'Quá hạn' },
+  { value: 'returned', label: 'Đã trả' },
+  { value: 'cancelled', label: 'Đã hủy' },
+];
 
 export default function ManageBorrowRecords() {
   const [records, setRecords] = useState<BorrowRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const debouncedSearch = useDebounce(searchTerm, 300);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const { addToast } = useUIStore();
 
-  const fetchRecords = async () => {
-    setLoading(true);
+  const fetchRecords = useCallback(async () => {
     try {
-      const data = await bookService.getAllBorrowRecords();
-      setRecords(data.results || []);
-    } catch (error) {
+      const data = await borrowService.getRecords({
+        q: debouncedSearch || undefined,
+        status: statusFilter || undefined,
+        page: currentPage,
+      });
+      setRecords(data.results);
+      setTotalPages(getTotalPages(data.count));
+    } catch (err) {
+      // Phiếu cuối của trang vừa đổi trạng thái và rời khỏi bộ lọc: lùi về trang trước.
+      if ((err as { response?: { status?: number } }).response?.status === 404 && currentPage > 1) {
+        setCurrentPage(currentPage - 1);
+        return;
+      }
       addToast('Không thể tải danh sách phiếu mượn', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [debouncedSearch, statusFilter, currentPage, addToast]);
 
   useEffect(() => {
     fetchRecords();
-  }, []);
+  }, [fetchRecords]);
 
-  const handleConfirmPickup = async (id: number) => {
+  const runAction = async (id: number, action: (id: number) => Promise<void>, success: string, failure: string) => {
     setProcessingId(id);
     try {
-      await bookService.confirmPickup(id);
-      addToast('Xác nhận giao sách thành công', 'success');
+      await action(id);
+      addToast(success, 'success');
       await fetchRecords();
-    } catch (error: any) {
-      addToast(error.response?.data?.detail || 'Lỗi khi xác nhận giao sách', 'error');
+    } catch (err) {
+      addToast(getErrorMessage(err, failure), 'error');
     } finally {
       setProcessingId(null);
     }
   };
 
-  const handleReturnBook = async (id: number) => {
-    setProcessingId(id);
-    try {
-      await bookService.returnBook(id);
-      addToast('Duyệt trả sách thành công', 'success');
-      await fetchRecords();
-    } catch (error: any) {
-      addToast(error.response?.data?.detail || 'Lỗi khi duyệt trả sách', 'error');
-    } finally {
-      setProcessingId(null);
-    }
-  };
+  const handleConfirmPickup = (id: number) =>
+    runAction(id, bookService.confirmPickup, 'Xác nhận giao sách thành công', 'Lỗi khi xác nhận giao sách');
 
-  const filteredRecords = records.filter(record => {
-    const nameMatch = (record.borrower_name || '').toLowerCase().includes(searchTerm.toLowerCase());
-    const idMatch = record.id.toString().includes(searchTerm);
-    return nameMatch || idMatch;
-  });
+  const handleReturnBook = (id: number) =>
+    runAction(id, bookService.returnBook, 'Duyệt trả sách thành công', 'Lỗi khi duyệt trả sách');
+
+  const handleCancel = (id: number) => {
+    if (!window.confirm('Hủy phiếu giữ chỗ này?')) return;
+    runAction(id, borrowService.cancel, 'Đã hủy phiếu giữ chỗ', 'Lỗi khi hủy phiếu');
+  };
 
   if (loading) {
     return (
@@ -71,7 +88,7 @@ export default function ManageBorrowRecords() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="p-8 max-w-7xl mx-auto space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold font-headline text-gray-900">Quản lý Mượn/Trả sách</h1>
         <Button onClick={fetchRecords} variant="secondary" size="sm">
@@ -82,17 +99,35 @@ export default function ManageBorrowRecords() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <h2 className="font-semibold text-lg">Danh sách phiếu mượn</h2>
+          <div className="flex flex-col sm:flex-row gap-3">
+          <select
+            aria-label="Lọc theo trạng thái"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-primary outline-none"
+          >
+            {STATUS_FILTERS.map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
           <div className="relative">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">
               search
             </span>
             <input
               type="text"
-              placeholder="Tìm tên hoặc mã phiếu..."
+              placeholder="Tìm độc giả, sách, mã phiếu..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
               className="pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm w-full sm:w-64 focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all"
             />
+          </div>
           </div>
         </div>
 
@@ -110,14 +145,14 @@ export default function ManageBorrowRecords() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredRecords.length === 0 ? (
+              {records.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-12 text-center text-gray-500">
                     Không có phiếu mượn nào phù hợp.
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((record) => (
+                records.map((record) => (
                   <tr key={record.id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className="font-mono text-sm text-gray-600">#{record.id.toString().padStart(4, '0')}</span>
@@ -169,19 +204,29 @@ export default function ManageBorrowRecords() {
                           : record.status === 'cancelled'
                           ? 'Đã hủy'
                           : record.status === 'pending'
-                          ? 'Chờ duyệt'
+                          ? 'Chờ nhận'
                           : 'Đang mượn'}
                       </Badge>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       {record.status === 'pending' && (
-                        <Button 
-                          size="sm" 
-                          onClick={() => handleConfirmPickup(record.id)}
-                          disabled={processingId === record.id}
-                        >
-                          {processingId === record.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Giao sách'}
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleCancel(record.id)}
+                            disabled={processingId === record.id}
+                          >
+                            Hủy
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => handleConfirmPickup(record.id)}
+                            disabled={processingId === record.id}
+                          >
+                            {processingId === record.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Giao sách'}
+                          </Button>
+                        </div>
                       )}
                       {(record.status === 'borrowed' || record.status === 'overdue') && (
                         <Button 
@@ -201,6 +246,8 @@ export default function ManageBorrowRecords() {
           </table>
         </div>
       </div>
+
+      <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
     </div>
   );
 }
