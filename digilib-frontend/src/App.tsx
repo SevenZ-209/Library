@@ -24,6 +24,8 @@ import ManageBorrowRecordsPage from '@/pages/admin/ManageBorrowRecords';
 import ManageFinesPage from '@/pages/admin/ManageFines';
 import ManageCatalogPage from '@/pages/admin/ManageCatalog';
 import ManageUsersPage from '@/pages/admin/ManageUsers';
+import BookCopiesPage from '@/pages/admin/BookCopies';
+import ScanCopyPage from '@/pages/admin/ScanCopy';
 import LibrarySettingsPage from '@/pages/admin/LibrarySettings';
 
 import '@/styles/view-transitions.css';
@@ -76,6 +78,8 @@ export default function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="books" element={<ManageBooksPage />} />
+            <Route path="books/:id/copies" element={<BookCopiesPage />} />
+            <Route path="scan" element={<ScanCopyPage />} />
             <Route path="borrows" element={<ManageBorrowRecordsPage />} />
             <Route path="fines" element={<ManageFinesPage />} />
             <Route path="catalog" element={<ManageCatalogPage />} />

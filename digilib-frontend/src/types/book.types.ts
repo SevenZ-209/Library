@@ -38,6 +38,8 @@ export interface BorrowRecord {
   renewals_left: number;
   /** Tiền phạt trễ hạn nếu trả ngay bây giờ. */
   late_fee: number;
+  /** Mã cuốn đã giao, null nếu chưa giao hoặc phiếu cũ. */
+  copy_code: string | null;
 }
 
 export interface Fine {

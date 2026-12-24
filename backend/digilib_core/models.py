@@ -111,6 +111,43 @@ class Book(BaseModel):
             )
         ]
 
+class BookCopy(models.Model):
+    """Một cuốn sách cụ thể, dán tem QR ghi mã `code`. Book.total_copies là số cuốn còn ở trạng thái active."""
+
+    CODE_PREFIX = 'DL'
+    STATUS_CHOICES = (
+        ('active', 'Đang dùng'),
+        ('damaged', 'Hỏng'),
+        ('lost', 'Mất'),
+        ('removed', 'Đã thanh lý'),
+    )
+
+    book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='copies')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
+    note = models.CharField(max_length=255, blank=True)
+    created_date = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+        verbose_name_plural = 'Book copies'
+
+    def __str__(self):
+        return f"{self.code} {self.book.title}"
+
+    @property
+    def code(self):
+        return f'{self.CODE_PREFIX}{self.pk:06d}'
+
+    @classmethod
+    def id_from_code(cls, code):
+        """Số trong mã tem, hoặc None nếu không phải mã của thư viện."""
+        code = str(code or '').strip().upper()
+        digits = code.removeprefix(cls.CODE_PREFIX)
+        if code == digits or not (digits.isascii() and digits.isdigit()) or len(digits) > 15:
+            return None
+        return int(digits)
+
+
 class BorrowRecord(models.Model):
     STATUS_CHOICES = (
         ('pending', 'Chờ nhận sách'),
@@ -132,6 +169,8 @@ class BorrowRecord(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='borrowed')
     note = models.TextField(null=True, blank=True)
     renewal_count = models.PositiveSmallIntegerField(default=0)
+    # Cuốn cụ thể đã giao. Trống khi chưa giao, hoặc với phiếu có từ trước khi dán mã.
+    copy = models.ForeignKey(BookCopy, on_delete=models.SET_NULL, null=True, blank=True, related_name='borrow_records')
 
     def __str__(self):
         return f"{self.user.username} mượn {self.book.title}"

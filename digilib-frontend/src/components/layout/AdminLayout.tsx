@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { path: '/admin', icon: 'dashboard', label: 'Tổng quan', adminOnly: true },
   { path: '/admin/books', icon: 'menu_book', label: 'Quản lý Sách' },
   { path: '/admin/borrows', icon: 'list_alt', label: 'Quản lý Mượn trả' },
+  { path: '/admin/scan', icon: 'qr_code_scanner', label: 'Quét mã sách' },
   { path: '/admin/catalog', icon: 'category', label: 'Danh mục' },
   { path: '/admin/fines', icon: 'payments', label: 'Tiền phạt' },
   { path: '/admin/users', icon: 'group', label: 'Người dùng', adminOnly: true },
@@ -36,7 +37,7 @@ export function AdminLayout() {
       <aside
         id="admin-menu"
         className={cn(
-          'w-64 bg-teal-50 flex flex-col py-8 px-4 border-r border-teal-100/10 fixed left-0 top-0 bottom-0 z-50 transition-all duration-200',
+          'print:hidden w-64 bg-teal-50 flex flex-col py-8 px-4 border-r border-teal-100/10 fixed left-0 top-0 bottom-0 z-50 transition-all duration-200',
           'lg:visible lg:translate-x-0',
           isMenuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
         )}
@@ -99,9 +100,9 @@ export function AdminLayout() {
         </div>
       </aside>
 
-      <main className="lg:ml-64 flex-1 min-w-0 min-h-screen">
+      <main className="print:!ml-0 lg:ml-64 flex-1 min-w-0 min-h-screen">
 
-        <header className="sticky top-0 z-30 bg-teal-50/85 backdrop-blur-xl flex justify-between items-center w-full px-4 lg:px-8 py-4 border-b border-teal-100/50">
+        <header className="print:hidden sticky top-0 z-30 bg-teal-50/85 backdrop-blur-xl flex justify-between items-center w-full px-4 lg:px-8 py-4 border-b border-teal-100/50">
           <div className="flex items-center gap-2">
             <button
               type="button"

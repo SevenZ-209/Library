@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import Book, BorrowRecord, Fine, LibraryPolicy, Notification
+from .models import Book, BookCopy, BorrowRecord, Fine, LibraryPolicy, Notification
 
 LOCAL_TIME_ZONE = ZoneInfo(settings.CELERY_TIMEZONE)
 
@@ -43,6 +43,52 @@ Trân trọng,
 def overdue_records():
     return BorrowRecord.objects.filter(
         Q(status='overdue') | Q(status='borrowed', due_date__lt=timezone.now()))
+
+
+def active_loans():
+    return BorrowRecord.objects.filter(status__in=['borrowed', 'overdue'])
+
+
+def free_copies(book):
+    """Các cuốn còn dùng và không nằm trong phiếu đang mượn nào."""
+    return book.copies.filter(status='active').exclude(pk__in=active_loans().filter(copy__isnull=False).values('copy'))
+
+
+def sync_copies(book):
+    """Cho số cuốn có mã khớp với tổng số bản. Gọi khi đã khóa sách."""
+    missing = book.total_copies - book.copies.filter(status='active').count()
+    if missing > 0:
+        BookCopy.objects.bulk_create([BookCopy(book=book) for _ in range(missing)])
+    elif missing < 0:
+        surplus = list(free_copies(book).order_by('-id').values_list('pk', flat=True)[:-missing])
+        BookCopy.objects.filter(pk__in=surplus).update(status='removed')
+
+
+def set_copy_status(copy, status):
+    """Thanh lý một cuốn đang ở kho, hoặc đưa cuốn đã mất, hỏng trở lại. Trả về lỗi, hoặc None nếu xong."""
+    book = Book.objects.select_for_update().get(pk=copy.book_id)
+    copy.refresh_from_db()
+    if (copy.status == 'active') == (status == 'active'):
+        copy.status = status
+        copy.save(update_fields=['status'])
+        return None
+
+    if status == 'active':
+        change = 1
+    else:
+        if active_loans().filter(copy=copy).exists():
+            return 'Cuốn này đang cho mượn. Hãy nhận lại sách ở phiếu mượn trước.'
+        if book.available_copies < 1:
+            return 'Các bản trong kho đều đã được giữ chỗ, chưa bớt được cuốn nào.'
+        change = -1
+
+    copy.status = status
+    copy.save(update_fields=['status'])
+    book.total_copies += change
+    book.available_copies += change
+    book.save(update_fields=['total_copies', 'available_copies', 'updated_date'])
+    offer_copies(book)
+    return None
 
 
 def format_money(amount):
@@ -93,6 +139,9 @@ def take_back(record, condition, fee=0, note='', back_on_shelf=True):
         book = Book.objects.select_for_update().get(pk=record.book_id)
         book.total_copies -= 1
         book.save(update_fields=['total_copies', 'updated_date'])
+        if record.copy_id:
+            BookCopy.objects.filter(pk=record.copy_id).update(status=condition, note=note)
+        sync_copies(book)
 
     if fines:
         total = sum(fine.amount for fine in fines)

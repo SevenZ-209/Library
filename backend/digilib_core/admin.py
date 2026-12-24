@@ -3,7 +3,7 @@ from django.db.models import Count
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.utils.safestring import mark_safe
-from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry, Fine
+from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry, Fine, BookCopy
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 
@@ -126,6 +126,24 @@ class FineAdmin(admin.ModelAdmin):
     search_fields = ['user__username', 'record__book__title']
 
     # Chỉ xem: thu và miễn phạt ở trang Tiền phạt để ghi lại ai đã xử lý.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(BookCopy)
+class BookCopyAdmin(admin.ModelAdmin):
+    """Chỉ xem: thêm, bớt cuốn ở trang Quản lý Sách để số bản luôn khớp."""
+
+    list_display = ['code', 'book', 'status', 'note', 'created_date']
+    list_filter = ['status']
+    search_fields = ['id', 'book__title']
+
     def has_add_permission(self, request):
         return False
 

@@ -34,6 +34,10 @@ export const borrowService = {
     return response.data;
   },
 
+  async confirmPickup(recordId: number, copyCode: string): Promise<void> {
+    await api.post(`/api/borrower/${recordId}/confirm-pickup/`, { copy_code: copyCode });
+  },
+
   async returnBook(recordId: number, details: ReturnDetails): Promise<void> {
     await api.post(`/api/borrower/${recordId}/return/`, details);
   },

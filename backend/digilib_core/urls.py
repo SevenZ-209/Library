@@ -16,6 +16,7 @@ def root_view(request):
 r = DefaultRouter()
 r.register('category', views.CategoryView, basename='category')
 r.register('book', views.BookView, basename='book')
+r.register('copy', views.BookCopyViewSet, basename='copy')
 r.register('tag', views.TagView, basename='tag')
 r.register('user', views.UserView, basename='user')
 r.register('borrower', views.BorrowRecordViewSet, basename='borrower')

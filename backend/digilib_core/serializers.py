@@ -7,7 +7,7 @@ from rest_framework.exceptions import ValidationError
 from . import services
 from .models import (
     Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook, LibraryPolicy,
-    WaitlistEntry, Fine,
+    WaitlistEntry, Fine, BookCopy,
 )
 
 
@@ -83,6 +83,7 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
     book_image = serializers.SerializerMethodField()
     renewals_left = serializers.SerializerMethodField()
     late_fee = serializers.SerializerMethodField()
+    copy_code = serializers.ReadOnlyField(source='copy.code', default=None)
 
     class Meta:
         model = BorrowRecord
@@ -90,7 +91,7 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
             'id', 'book_id', 'borrower_name', 'borrower_phone', 'book_title',
             'borrow_date', 'due_date', 'return_date',
             'status', 'note', 'book_image', 'renewal_count', 'renewals_left',
-            'late_fee'
+            'late_fee', 'copy_code'
         ]
 
     @property
@@ -112,6 +113,45 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
         if obj.book.image:
             return obj.book.image.url
         return None
+
+class BookCopySerializer(serializers.ModelSerializer):
+    code = serializers.ReadOnlyField()
+    loan = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BookCopy
+        fields = ['id', 'code', 'status', 'note', 'created_date', 'loan']
+        read_only_fields = ['created_date']
+
+    def get_loan(self, obj):
+        # Danh sách cuốn nạp sẵn `loans` để không truy vấn từng cuốn.
+        loans = getattr(obj, 'loans', None)
+        if loans is None:
+            loans = obj.borrow_records.select_related('user', 'book', 'copy').filter(status__in=['borrowed', 'overdue'])
+        loan = next(iter(loans), None)
+        return BorrowRecordSerializer(loan, context=self.context).data if loan else None
+
+
+class BookCopyDetailSerializer(BookCopySerializer):
+    """Kết quả quét mã: cuốn sách, ai đang giữ, ai đang chờ nhận và lịch sử của cuốn đó."""
+
+    book_id = serializers.ReadOnlyField()
+    book_title = serializers.ReadOnlyField(source='book.title')
+    pending = serializers.SerializerMethodField()
+    history = serializers.SerializerMethodField()
+
+    class Meta(BookCopySerializer.Meta):
+        fields = BookCopySerializer.Meta.fields + ['book_id', 'book_title', 'pending', 'history']
+
+    def get_pending(self, obj):
+        records = obj.book.borrow_records.select_related('user', 'book', 'copy').filter(status='pending').order_by('id')
+        return BorrowRecordSerializer(records, many=True, context=self.context).data
+
+    def get_history(self, obj):
+        records = obj.borrow_records.select_related('user', 'book', 'copy').exclude(
+            status__in=['borrowed', 'overdue']).order_by('-id')[:20]
+        return BorrowRecordSerializer(records, many=True, context=self.context).data
+
 
 class ReturnBookSerializer(serializers.Serializer):
     condition = serializers.ChoiceField(choices=['good', 'damaged', 'lost'], default='good')

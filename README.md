@@ -288,7 +288,7 @@ celery -A DigiLib beat --loglevel=info
 |---|---|---|
 | `POST` | `/api/borrower/` | Độc giả gửi phiếu mượn |
 | `GET` | `/api/borrower/` | Danh sách phiếu mượn của tôi |
-| `POST` | `/api/borrower/{id}/confirm-pickup/` | Thủ thư xác nhận giao sách |
+| `POST` | `/api/borrower/{id}/confirm-pickup/` | Thủ thư giao sách; gửi `copy_code` để ghi lại đúng cuốn đã giao |
 | `POST` | `/api/borrower/{id}/return/` | Thủ thư nhận lại sách. `condition`: `good`, `damaged` hoặc `lost`; hỏng hay mất thì kèm `fee`, `note`, `back_on_shelf` |
 | `POST` | `/api/borrower/{id}/renew/` | Gia hạn sách đang mượn, chưa quá hạn (độc giả gia hạn phiếu của mình, thủ thư gia hạn hộ) |
 | `POST` | `/api/borrower/{id}/cancel/` | Hủy phiếu đang chờ nhận (độc giả hủy phiếu của mình, thủ thư hủy hộ) |
@@ -304,6 +304,16 @@ celery -A DigiLib beat --loglevel=info
 | `DELETE` | `/api/collection/{id}/` | Xóa bộ sưu tập, sách bên trong vẫn còn |
 | `POST` | `/api/collection/{id}/add-book/` | Thêm một cuốn sách vào bộ sưu tập |
 | `POST` | `/api/collection/{id}/remove-book/` | Rút một cuốn sách khỏi bộ sưu tập |
+
+### Mã QR từng cuốn *(Admin/Thủ thư)*
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/book/{id}/copies/` | Từng cuốn của một đầu sách và ai đang giữ |
+| `GET` | `/api/copy/{mã}/` | Tra một cuốn theo mã: người đang mượn, người chờ nhận, lịch sử |
+| `PATCH` | `/api/copy/{mã}/` | Đổi tình trạng (`active`, `damaged`, `lost`, `removed`) hoặc ghi chú |
+
+In tem ở **Quản lý Sách → Từng cuốn**, quét ở **Quét mã sách**. Camera chỉ chạy trên `localhost` hoặc HTTPS;
+máy quét cầm tay và gõ mã thì chạy ở đâu cũng được. Sách đang cho mượn từ trước khi có mã sẽ không biết là cuốn nào cho đến lần mượn sau.
 
 ### Đặt trước khi hết sách
 | Method | Endpoint | Mô tả |

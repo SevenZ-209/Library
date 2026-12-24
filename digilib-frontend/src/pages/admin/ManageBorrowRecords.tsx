@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { bookService } from '@/services/book.service';
 import { borrowService } from '@/services/borrow.service';
 import { useDebounce } from '@/hooks/useDebounce';
 import { Pagination } from '@/components/ui/Pagination';
 import type { BorrowRecord } from '@/types/book.types';
 import { BORROW_STATUS } from '@/lib/borrowStatus';
 import { formatDate, formatMoney, getErrorMessage, getTotalPages } from '@/lib/utils';
+import { PickupModal } from '@/components/admin/PickupModal';
 import { ReturnBookModal } from '@/components/admin/ReturnBookModal';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -26,6 +26,7 @@ export default function ManageBorrowRecords() {
   const [statusFilter, setStatusFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [pickingUp, setPickingUp] = useState<BorrowRecord | null>(null);
   const [returning, setReturning] = useState<BorrowRecord | null>(null);
   const { addToast } = useUIStore();
 
@@ -66,9 +67,6 @@ export default function ManageBorrowRecords() {
       setProcessingId(null);
     }
   };
-
-  const handleConfirmPickup = (id: number) =>
-    runAction(id, bookService.confirmPickup, 'Xác nhận giao sách thành công', 'Lỗi khi xác nhận giao sách');
 
   const handleRenew = (id: number) =>
     runAction(id, borrowService.renew, 'Đã gia hạn phiếu mượn', 'Lỗi khi gia hạn');
@@ -118,7 +116,7 @@ export default function ManageBorrowRecords() {
             </span>
             <input
               type="text"
-              placeholder="Tìm độc giả, sách, mã phiếu..."
+              placeholder="Tìm độc giả, sách, mã phiếu, mã tem..."
               value={searchTerm}
               onChange={(e) => {
                 setSearchTerm(e.target.value);
@@ -164,6 +162,7 @@ export default function ManageBorrowRecords() {
                       <div className="text-sm font-medium text-gray-900 max-w-[200px] truncate" title={record.book_title}>
                         {record.book_title}
                       </div>
+                      {record.copy_code && <div className="font-mono text-xs text-gray-500">{record.copy_code}</div>}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       {record.status === 'pending' ? (
@@ -202,10 +201,10 @@ export default function ManageBorrowRecords() {
                           </Button>
                           <Button
                             size="sm"
-                            onClick={() => handleConfirmPickup(record.id)}
+                            onClick={() => setPickingUp(record)}
                             disabled={processingId === record.id}
                           >
-                            {processingId === record.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Giao sách'}
+                            Giao sách
                           </Button>
                         </div>
                       )}
@@ -239,6 +238,17 @@ export default function ManageBorrowRecords() {
           </table>
         </div>
       </div>
+
+      {pickingUp && (
+        <PickupModal
+          record={pickingUp}
+          onClose={() => setPickingUp(null)}
+          onDone={() => {
+            setPickingUp(null);
+            fetchRecords();
+          }}
+        />
+      )}
 
       {returning && (
         <ReturnBookModal
