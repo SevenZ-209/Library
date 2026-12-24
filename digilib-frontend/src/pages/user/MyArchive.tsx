@@ -11,11 +11,11 @@ type TabType = 'borrowed' | 'returned' | 'overdue' | 'cancelled';
 
 export default function MyArchivePage() {
   const { isAuthenticated, user } = useAuthStore();
-  const { records, fetchRecords, cancelRecord, isLoading } = useBorrowStore();
+  const { records, fetchRecords, cancelRecord, renewRecord, isLoading } = useBorrowStore();
   const { addToast } = useUIStore();
   const [activeTab, setActiveTab] = useState<TabType>('borrowed');
   const [now, setNow] = useState(() => Date.now());
-  const [cancellingId, setCancellingId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const isAdminOrLibrarian = user?.role === 'admin' || user?.role === 'librarian';
 
   useEffect(() => {
@@ -43,14 +43,26 @@ export default function MyArchivePage() {
 
   const handleCancel = async (record: BorrowRecord) => {
     if (!window.confirm(`Hủy giữ chỗ cuốn "${record.book_title}"?`)) return;
-    setCancellingId(record.id);
+    setBusyId(record.id);
     try {
       await cancelRecord(record.id);
       addToast('Đã hủy giữ chỗ', 'success');
     } catch (err) {
       addToast(getErrorMessage(err, 'Không hủy được. Vui lòng thử lại.'), 'error');
     } finally {
-      setCancellingId(null);
+      setBusyId(null);
+    }
+  };
+
+  const handleRenew = async (record: BorrowRecord) => {
+    setBusyId(record.id);
+    try {
+      const renewed = await renewRecord(record.id);
+      addToast(`Đã gia hạn đến ${formatDate(renewed.due_date)}`, 'success');
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Không gia hạn được. Vui lòng thử lại.'), 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -294,10 +306,20 @@ export default function MyArchivePage() {
                   {record.status === 'pending' && (
                     <button
                       onClick={() => handleCancel(record)}
-                      disabled={cancellingId === record.id}
+                      disabled={busyId === record.id}
                       className="flex-1 py-2.5 rounded-full bg-error/10 text-error hover:bg-error/20 transition-colors text-sm font-semibold disabled:opacity-50"
                     >
-                      {cancellingId === record.id ? 'Đang hủy...' : 'Hủy giữ chỗ'}
+                      {busyId === record.id ? 'Đang hủy...' : 'Hủy giữ chỗ'}
+                    </button>
+                  )}
+                  {record.renewals_left > 0 && (
+                    <button
+                      onClick={() => handleRenew(record)}
+                      disabled={busyId === record.id}
+                      title={`Còn ${record.renewals_left} lần gia hạn`}
+                      className="flex-1 py-2.5 rounded-full bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-sm font-semibold disabled:opacity-50"
+                    >
+                      {busyId === record.id ? 'Đang gia hạn...' : `Gia hạn (còn ${record.renewals_left})`}
                     </button>
                   )}
                 </div>

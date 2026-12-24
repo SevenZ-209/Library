@@ -11,6 +11,8 @@ const FIELDS: { name: PolicyField; label: string; unit: string; hint: string; mi
   { name: 'max_active_borrows', label: 'Số cuốn tối đa', unit: 'cuốn', min: 1, max: 50, hint: 'Tính cả sách đang mượn và đang giữ chỗ của một độc giả.' },
   { name: 'hold_hours', label: 'Thời gian giữ chỗ', unit: 'giờ', min: 1, max: 720, hint: 'Quá hạn mà chưa đến nhận thì phiếu tự hủy.' },
   { name: 'loan_days', label: 'Thời gian mượn', unit: 'ngày', min: 1, max: 365, hint: 'Tính từ lúc thủ thư giao sách.' },
+  { name: 'max_renewals', label: 'Số lần gia hạn', unit: 'lần', min: 0, max: 20, hint: 'Cho mỗi phiếu mượn. Đặt 0 để không cho gia hạn.' },
+  { name: 'renewal_days', label: 'Mỗi lần gia hạn thêm', unit: 'ngày', min: 1, max: 365, hint: 'Cộng vào hạn trả đang có. Sách đã quá hạn không gia hạn được.' },
 ];
 
 export default function LibrarySettingsPage() {

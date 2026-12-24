@@ -55,7 +55,7 @@ export default function ManageBorrowRecords() {
     fetchRecords();
   }, [fetchRecords]);
 
-  const runAction = async (id: number, action: (id: number) => Promise<void>, success: string, failure: string) => {
+  const runAction = async (id: number, action: (id: number) => Promise<unknown>, success: string, failure: string) => {
     setProcessingId(id);
     try {
       await action(id);
@@ -73,6 +73,9 @@ export default function ManageBorrowRecords() {
 
   const handleReturnBook = (id: number) =>
     runAction(id, bookService.returnBook, 'Duyệt trả sách thành công', 'Lỗi khi duyệt trả sách');
+
+  const handleRenew = (id: number) =>
+    runAction(id, borrowService.renew, 'Đã gia hạn phiếu mượn', 'Lỗi khi gia hạn');
 
   const handleCancel = (id: number) => {
     if (!window.confirm('Hủy phiếu giữ chỗ này?')) return;
@@ -229,14 +232,26 @@ export default function ManageBorrowRecords() {
                         </div>
                       )}
                       {(record.status === 'borrowed' || record.status === 'overdue') && (
-                        <Button 
-                          size="sm" 
-                          variant="secondary"
-                          onClick={() => handleReturnBook(record.id)}
-                          disabled={processingId === record.id}
-                        >
-                          {processingId === record.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Duyệt trả'}
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          {record.renewals_left > 0 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleRenew(record.id)}
+                              disabled={processingId === record.id}
+                            >
+                              Gia hạn
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleReturnBook(record.id)}
+                            disabled={processingId === record.id}
+                          >
+                            {processingId === record.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Duyệt trả'}
+                          </Button>
+                        </div>
                       )}
                     </td>
                   </tr>

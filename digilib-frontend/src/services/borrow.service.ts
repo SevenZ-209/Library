@@ -27,6 +27,11 @@ export const borrowService = {
     return response.data;
   },
 
+  async renew(recordId: number): Promise<BorrowRecord> {
+    const response = await api.post<BorrowRecord>(`/api/borrower/${recordId}/renew/`);
+    return response.data;
+  },
+
   async cancel(recordId: number): Promise<void> {
     await api.post(`/api/borrower/${recordId}/cancel/`);
   },
