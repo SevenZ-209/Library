@@ -422,16 +422,44 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             "book_available_copies": book.available_copies
         }, status=status.HTTP_200_OK)
 
+    def lock_visible_record(self, pk):
+        """Khóa một phiếu mà người gọi được phép thao tác, hoặc None: độc giả chỉ đụng được phiếu của mình."""
+        records = BorrowRecord.objects.select_for_update()
+        if self.request.user.role not in ['librarian', 'admin']:
+            records = records.filter(user=self.request.user)
+        try:
+            return records.get(pk=pk)
+        except (BorrowRecord.DoesNotExist, ValueError):
+            return None
+
+    @action(detail=True, methods=['post'], url_path='renew')
+    @transaction.atomic
+    def renew(self, request, pk=None):
+        record = self.lock_visible_record(pk)
+        if record is None:
+            return Response({"detail": "Không tìm thấy phiếu mượn."}, status=status.HTTP_404_NOT_FOUND)
+
+        policy = LibraryPolicy.current()
+        error = None
+        if record.status == 'overdue' or (record.status == 'borrowed' and record.due_date < timezone.now()):
+            error = "Sách đã quá hạn nên không gia hạn được. Vui lòng mang sách đến trả."
+        elif record.status != 'borrowed':
+            error = "Chỉ gia hạn được sách đang mượn."
+        elif record.renewal_count >= policy.max_renewals:
+            error = f"Phiếu này đã dùng hết {policy.max_renewals} lần gia hạn."
+        if error:
+            return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
+
+        record.due_date += timedelta(days=policy.renewal_days)
+        record.renewal_count += 1
+        record.save(update_fields=['due_date', 'renewal_count'])
+        return Response(self.get_serializer(record).data, status=status.HTTP_200_OK)
+
     @action(detail=True, methods=['post'], url_path='cancel')
     @transaction.atomic
     def cancel(self, request, pk=None):
-        records = BorrowRecord.objects.select_for_update()
-        if request.user.role not in ['librarian', 'admin']:
-            records = records.filter(user=request.user)
-
-        try:
-            record = records.get(pk=pk)
-        except (BorrowRecord.DoesNotExist, ValueError):
+        record = self.lock_visible_record(pk)
+        if record is None:
             return Response({"detail": "Không tìm thấy phiếu mượn."}, status=status.HTTP_404_NOT_FOUND)
 
         if record.status != 'pending':

@@ -8,6 +8,7 @@ interface BorrowState {
   error: string | null;
   fetchRecords: () => Promise<void>;
   cancelRecord: (id: number) => Promise<void>;
+  renewRecord: (id: number) => Promise<BorrowRecord>;
 }
 
 export const useBorrowStore = create<BorrowState>()((set) => ({
@@ -24,6 +25,12 @@ export const useBorrowStore = create<BorrowState>()((set) => ({
       set({ error: 'Failed to fetch borrow records', isLoading: false });
       console.error('Failed to fetch borrow records:', error);
     }
+  },
+
+  renewRecord: async (id) => {
+    const renewed = await borrowService.renew(id);
+    set((state) => ({ records: state.records.map((r) => (r.id === id ? renewed : r)) }));
+    return renewed;
   },
 
   cancelRecord: async (id) => {

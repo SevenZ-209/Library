@@ -35,6 +35,8 @@ export interface BorrowRecord {
   note: string | null;
   book_id: number;
   book_image?: string | null;
+  renewal_count: number;
+  renewals_left: number;
 }
 
 /** Bản công khai của lịch sử mượn: API không trả tên và số điện thoại độc giả. */

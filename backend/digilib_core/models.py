@@ -39,6 +39,11 @@ class LibraryPolicy(models.Model):
     loan_days = models.PositiveSmallIntegerField(
         'Số ngày được mượn', default=14,
         validators=[MinValueValidator(1), MaxValueValidator(365)])
+    max_renewals = models.PositiveSmallIntegerField(
+        'Số lần được gia hạn mỗi phiếu', default=2, validators=[MaxValueValidator(20)])
+    renewal_days = models.PositiveSmallIntegerField(
+        'Số ngày thêm mỗi lần gia hạn', default=7,
+        validators=[MinValueValidator(1), MaxValueValidator(365)])
     updated_date = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -120,6 +125,7 @@ class BorrowRecord(models.Model):
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='borrowed')
     note = models.TextField(null=True, blank=True)
+    renewal_count = models.PositiveSmallIntegerField(default=0)
 
     def __str__(self):
         return f"{self.user.username} mượn {self.book.title}"

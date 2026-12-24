@@ -286,6 +286,7 @@ celery -A DigiLib beat --loglevel=info
 | `GET` | `/api/borrower/` | Danh sách phiếu mượn của tôi |
 | `POST` | `/api/borrower/{id}/confirm-pickup/` | Thủ thư xác nhận giao sách |
 | `POST` | `/api/borrower/{id}/return/` | Thủ thư nhận lại sách |
+| `POST` | `/api/borrower/{id}/renew/` | Gia hạn sách đang mượn, chưa quá hạn (độc giả gia hạn phiếu của mình, thủ thư gia hạn hộ) |
 | `POST` | `/api/borrower/{id}/cancel/` | Hủy phiếu đang chờ nhận (độc giả hủy phiếu của mình, thủ thư hủy hộ) |
 
 ### Bộ sưu tập (Collections)
@@ -302,7 +303,7 @@ celery -A DigiLib beat --loglevel=info
 ### Quy định mượn sách
 | Method | Endpoint | Mô tả |
 |---|---|---|
-| `GET` | `/api/policy/` | Quy định hiện tại: số cuốn tối đa, giờ giữ chỗ, số ngày mượn |
+| `GET` | `/api/policy/` | Quy định hiện tại: số cuốn tối đa, giờ giữ chỗ, số ngày mượn, gia hạn |
 | `PATCH` | `/api/policy/` | Sửa quy định (chỉ Admin), hoặc vào trang **Quy định mượn** |
 
 ### Thống kê & Thông báo

@@ -75,14 +75,27 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
     book_title = serializers.ReadOnlyField(source='book.title')
     book_id = serializers.ReadOnlyField(source='book.id')
     book_image = serializers.SerializerMethodField()
+    renewals_left = serializers.SerializerMethodField()
 
     class Meta:
         model = BorrowRecord
         fields = [
             'id', 'book_id', 'borrower_name', 'borrower_phone', 'book_title',
             'borrow_date', 'due_date', 'return_date',
-            'status', 'note', 'book_image'
+            'status', 'note', 'book_image', 'renewal_count', 'renewals_left'
         ]
+
+    @property
+    def policy(self):
+        # Dùng chung một lần đọc cho cả danh sách phiếu.
+        if 'policy' not in self.context:
+            self.context['policy'] = LibraryPolicy.current()
+        return self.context['policy']
+
+    def get_renewals_left(self, obj):
+        if obj.status != 'borrowed':
+            return 0
+        return max(0, self.policy.max_renewals - obj.renewal_count)
 
     def get_book_image(self, obj):
         if obj.book.image:
