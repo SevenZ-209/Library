@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { Book } from '@/types/book.types';
+import { Stars } from '@/components/ui/Stars';
 import { Badge } from '@/components/ui/Badge';
 import { getAvailabilityStatus, getImageUrl } from '@/lib/utils';
 
@@ -71,6 +72,12 @@ export function BookCard({ book, index = 0 }: BookCardProps) {
         <p className="text-on-surface-variant/70 text-sm font-[family-name:var(--font-body)] mt-1 line-clamp-1">
           {book.author}
         </p>
+        {book.average_rating !== null && (
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-on-surface-variant">
+            <Stars value={book.average_rating} className="text-sm" />
+            ({book.review_count})
+          </p>
+        )}
       </div>
 
       <Link to={`/book/${book.id}`}>

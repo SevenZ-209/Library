@@ -3,7 +3,7 @@ from django.db.models import Count
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.utils.safestring import mark_safe
-from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry, Fine, BookCopy
+from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy, WaitlistEntry, Fine, BookCopy, Review
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 
@@ -152,3 +152,10 @@ class BookCopyAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(Review)
+class ReviewAdmin(admin.ModelAdmin):
+    list_display = ['id', 'user', 'book', 'rating', 'updated_date']
+    list_filter = ['rating']
+    search_fields = ['user__username', 'book__title', 'comment']

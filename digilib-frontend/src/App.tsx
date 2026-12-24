@@ -17,6 +17,7 @@ import ForgotPasswordPage from '@/pages/auth/ForgotPassword';
 import ResetPasswordPage from '@/pages/auth/ResetPassword';
 import ProfilePage from '@/pages/user/Profile';
 import MyArchivePage from '@/pages/user/MyArchive';
+import FavoritesPage from '@/pages/user/Favorites';
 import NotFoundPage from '@/pages/error/NotFound';
 import DashboardPage from '@/pages/admin/Dashboard';
 import ManageBooksPage from '@/pages/admin/ManageBooks';
@@ -58,6 +59,14 @@ export default function App() {
             <Route path="/collections/:id" element={<CollectionDetailPage />} />
             <Route path="/my-archive" element={<MyArchivePage />} />
             <Route path="/search" element={<HomePage />} />
+            <Route
+              path="/favorites"
+              element={
+                <PrivateRoute>
+                  <FavoritesPage />
+                </PrivateRoute>
+              }
+            />
             <Route
               path="/profile"
               element={

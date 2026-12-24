@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count, IntegerField, OuterRef, Prefetch, Q, Subquery, Sum
+from django.db.models import Avg, Count, Exists, IntegerField, OuterRef, Prefetch, Q, Subquery, Sum
 from django.db.models.functions import Coalesce, ExtractMonth, ExtractYear
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -21,7 +21,7 @@ from rest_framework.exceptions import ValidationError
 from digilib_core import paginators, serializers, services
 from digilib_core.models import (
     Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook, LibraryPolicy,
-    WaitlistEntry, Fine, BookCopy,
+    WaitlistEntry, Fine, BookCopy, Review, Favorite,
 )
 from digilib_core.permissions import IsAdmin, IsLibrarianOrAdmin
 from digilib_core.serializers import BorrowRecordSerializer, CollectionSerializer
@@ -103,7 +103,9 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
     ORDERING_FIELDS = {'id', 'title', 'author', 'created_date', 'available_copies'}
 
     def get_serializer_class(self):
-        if self.action in ['list', 'retrieve']:
+        if self.action == 'retrieve':
+            return serializers.BookPageSerializer
+        if self.action in ['list', 'favorites', 'recommended']:
             return serializers.BookDetailSerializer
         return serializers.BookSerializer
 
@@ -160,8 +162,14 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
-        query = self.queryset.annotate(
-            waiting_count=count_of(WaitlistEntry.objects.filter(status='waiting'), 'book'))
+        user = self.request.user
+        ratings = Review.objects.filter(book=OuterRef('pk')).order_by().values('book').annotate(average=Avg('rating'))
+        query = self.queryset.prefetch_related('tags').annotate(
+            waiting_count=count_of(WaitlistEntry.objects.filter(status='waiting'), 'book'),
+            review_count=count_of(Review.objects.all(), 'book'),
+            average_rating=Subquery(ratings.values('average')),
+            is_favorite=Exists(Favorite.objects.filter(book=OuterRef('pk'), user_id=user.pk or 0)),
+        )
 
         q= self.request.query_params.get('q')
 
@@ -171,6 +179,10 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
         cate_id = self.request.query_params.get('category_id')
         if cate_id and cate_id.isdecimal():
             query = query.filter(category_id=cate_id)
+
+        tag = self.request.query_params.get('tag')
+        if tag:
+            query = query.filter(pk__in=Book.objects.filter(tags__name=tag).values('pk'))
 
         is_available = self.request.query_params.get('is_available')
         if is_available and is_available.lower() == 'true':
@@ -182,7 +194,8 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
 
         order_by = self.request.query_params.get('ordering')
         if order_by == 'popular':
-            query = query.annotate(borrow_count=Count('borrow_records')).order_by('-borrow_count', '-id')
+            query = query.annotate(
+                borrow_count=count_of(BorrowRecord.objects.all(), 'book')).order_by('-borrow_count', '-id')
         elif order_by and order_by.removeprefix('-') in self.ORDERING_FIELDS:
             query = query.order_by(order_by, '-id')
 
@@ -199,6 +212,26 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
             history = history.exclude(status__in=['pending', 'cancelled'])
             serializer = serializers.PublicBorrowHistorySerializer(history, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @action(methods=['post', 'delete'], detail=True)
+    def favorite(self, request, pk=None):
+        book = get_object_or_404(Book, pk=pk, active=True)
+        if request.method == 'POST':
+            Favorite.objects.get_or_create(user=request.user, book=book)
+        else:
+            Favorite.objects.filter(user=request.user, book=book).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(methods=['get'], detail=False)
+    def favorites(self, request):
+        query = self.get_queryset().filter(favorites__user=request.user).order_by('-favorites__id')
+        page = self.paginate_queryset(query)
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @action(methods=['get'], detail=False)
+    def recommended(self, request):
+        books = self.get_queryset().annotate(borrow_count=count_of(BorrowRecord.objects.all(), 'book'))
+        return Response(self.get_serializer(services.recommend_books(request.user, books), many=True).data)
 
     @action(methods=['get'], detail=True)
     @transaction.atomic
@@ -367,6 +400,45 @@ def lock_book(book_id):
         return Book.objects.select_for_update().get(pk=book_id, active=True)
     except (Book.DoesNotExist, ValueError, TypeError):
         return None
+
+
+class ReviewViewSet(viewsets.ViewSet, generics.ListAPIView):
+    """Đánh giá sách. Người từng mượn mới được viết; thủ thư xóa được đánh giá không phù hợp."""
+
+    serializer_class = serializers.ReviewSerializer
+    pagination_class = paginators.BookPagination
+
+    def get_permissions(self):
+        return [permissions.AllowAny()] if self.action == 'list' else [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        book_id = self.request.query_params.get('book_id', '')
+        if not book_id.isdecimal():
+            return Review.objects.none()
+        return Review.objects.select_related('user').filter(book_id=book_id, book__active=True)
+
+    def create(self, request):
+        """Viết mới, hoặc sửa đánh giá đã có của chính mình."""
+        s = self.get_serializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        try:
+            book = Book.objects.get(pk=request.data.get('book_id'), active=True)
+        except (Book.DoesNotExist, ValueError, TypeError):
+            return Response({"detail": "Sách không tồn tại."}, status=status.HTTP_404_NOT_FOUND)
+        if not services.has_read(request.user, book):
+            return Response({"detail": "Bạn cần mượn cuốn này trước khi đánh giá."}, status=status.HTTP_403_FORBIDDEN)
+
+        review, _ = Review.objects.update_or_create(
+            user=request.user, book=book,
+            defaults={'rating': s.validated_data['rating'], 'comment': s.validated_data.get('comment', '')})
+        return Response(self.get_serializer(review).data, status=status.HTTP_201_CREATED)
+
+    def destroy(self, request, pk=None):
+        reviews = Review.objects.all()
+        if request.user.role not in ['librarian', 'admin']:
+            reviews = reviews.filter(user=request.user)
+        get_object_or_404(reviews, pk=pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class BookCopyViewSet(viewsets.ViewSet):

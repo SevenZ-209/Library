@@ -1,17 +1,24 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BookCard } from '@/components/books/BookCard';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
 import { cn, getTotalPages } from '@/lib/utils';
 import { useDebounce } from '@/hooks/useDebounce';
 import { bookService } from '@/services/book.service';
-import { categoryService } from '@/services/category.service';
-import type { Book, Category } from '@/types/book.types';
+import { categoryService, tagService } from '@/services/category.service';
+import { useAuthStore } from '@/stores/authStore';
+import type { Book, Category, Tag } from '@/types/book.types';
 import styles from './Home.module.css';
 
 export default function HomePage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [trendingBooks, setTrendingBooks] = useState<Book[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [recommendedBooks, setRecommendedBooks] = useState<Book[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedTag = searchParams.get('tag');
+  const isReader = useAuthStore((state) => state.isAuthenticated && state.user?.role === 'reader');
   const [isLoading, setIsLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,7 +32,24 @@ export default function HomePage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, selectedTag]);
+
+  useEffect(() => {
+    tagService.getAll().then(setTags).catch((err) => console.error('Failed to fetch tags:', err));
+  }, []);
+
+  useEffect(() => {
+    if (!isReader) {
+      setRecommendedBooks([]);
+      return;
+    }
+    bookService
+      .getRecommended()
+      .then(setRecommendedBooks)
+      .catch((err) => console.error('Failed to fetch recommendations:', err));
+  }, [isReader]);
+
+  const selectTag = (tag: string | null) => setSearchParams(tag ? { tag } : {}, { replace: true });
 
   const scrollCarousel = (direction: 'left' | 'right') => {
     if (carouselRef.current) {
@@ -40,6 +64,7 @@ export default function HomePage() {
         bookService.getBooks({
           q: debouncedSearch || undefined,
           category_id: selectedCategory || undefined,
+          tag: selectedTag || undefined,
           page: currentPage,
         }),
         bookService.getBooks({ ordering: 'popular' }),
@@ -55,7 +80,7 @@ export default function HomePage() {
     } catch (err) {
       console.error('Failed to fetch data:', err);
     }
-  }, [selectedCategory, debouncedSearch, currentPage]);
+  }, [selectedCategory, selectedTag, debouncedSearch, currentPage]);
 
   const fetchDataWithLoading = useCallback(async () => {
     setIsLoading(true);
@@ -195,9 +220,47 @@ export default function HomePage() {
             </div>
           </div>
         </div>
+
+        {tags.some((tag) => tag.book_count) && (
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {tags.filter((tag) => tag.book_count).map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                aria-pressed={selectedTag === tag.name}
+                onClick={() => selectTag(selectedTag === tag.name ? null : tag.name)}
+                className={cn(
+                  'px-3 py-1.5 rounded-full text-sm font-medium border transition-colors',
+                  selectedTag === tag.name
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary'
+                )}
+              >
+                #{tag.name}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
-      {!searchQuery && selectedCategory === null && trendingBooks.length > 0 && (
+      {!searchQuery && selectedCategory === null && !selectedTag && recommendedBooks.length > 0 && (
+        <section className={styles.trendingSection}>
+          <div className={styles.sectionHeader}>
+            <h2 className={styles.sectionTitle}>Gợi ý cho bạn</h2>
+          </div>
+          <div className={styles.carousel}>
+            <div className={styles.carouselTrack}>
+              {recommendedBooks.map((book, index) => (
+                <div key={book.id} className={styles.carouselItem}>
+                  <BookCard book={book} index={index} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {!searchQuery && selectedCategory === null && !selectedTag && trendingBooks.length > 0 && (
         <section className={styles.trendingSection} style={{ animationDelay: '300ms' }}>
           <div className={styles.sectionHeader}>
             <h2 className={styles.sectionTitle}>

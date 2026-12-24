@@ -10,8 +10,27 @@ export interface Book {
   total_copies: number;
   available_copies: number;
   waiting_count: number;
+  /** null khi chưa có đánh giá nào. */
+  average_rating: number | null;
+  review_count: number;
+  is_favorite: boolean;
   created_date: string;
   updated_date: string;
+}
+
+export interface Review {
+  id: number;
+  reviewer_name: string;
+  rating: number;
+  comment: string;
+  created_date: string;
+  updated_date: string;
+}
+
+/** Trang chi tiết: thêm phần của riêng người đang xem. */
+export interface BookPage extends Book {
+  can_review: boolean;
+  my_review: Review | null;
 }
 
 export interface Category {
