@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/lib/utils';
@@ -27,11 +28,27 @@ export function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   return (
     <div className="min-h-screen flex bg-surface">
 
-      <aside className="w-64 bg-teal-50 flex flex-col py-8 px-4 border-r border-teal-100/10 fixed left-0 top-0 bottom-0 z-40">
+      {isMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          onClick={() => setIsMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        id="admin-menu"
+        className={cn(
+          'w-64 bg-teal-50 flex flex-col py-8 px-4 border-r border-teal-100/10 fixed left-0 top-0 bottom-0 z-50 transition-all duration-200',
+          'lg:visible lg:translate-x-0',
+          isMenuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+        )}
+      >
 
         <Link to="/" className="mb-10 px-2 flex items-center gap-3 hover:opacity-80 transition-opacity cursor-pointer">
           <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center shadow-md">
@@ -57,6 +74,7 @@ export function AdminLayout() {
               <Link
                 key={item.path}
                 to={item.path}
+                onClick={() => setIsMenuOpen(false)}
                 className={cn(
                   'flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 font-[family-name:var(--font-label)]',
                   isActive
@@ -89,10 +107,20 @@ export function AdminLayout() {
         </div>
       </aside>
 
-      <main className="ml-64 flex-1 min-w-0 min-h-screen">
+      <main className="lg:ml-64 flex-1 min-w-0 min-h-screen">
 
-        <header className="sticky top-0 z-30 bg-teal-50/85 backdrop-blur-xl flex justify-between items-center w-full px-8 py-4 border-b border-teal-100/50">
+        <header className="sticky top-0 z-30 bg-teal-50/85 backdrop-blur-xl flex justify-between items-center w-full px-4 lg:px-8 py-4 border-b border-teal-100/50">
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsMenuOpen((open) => !open)}
+              aria-label="Mở menu quản trị"
+              aria-controls="admin-menu"
+              aria-expanded={isMenuOpen}
+              className="lg:hidden flex items-center justify-center w-10 h-10 rounded-full text-teal-700 hover:bg-teal-100/50"
+            >
+              <span className="material-symbols-outlined">menu</span>
+            </button>
             <span className="text-teal-700 font-headline font-bold text-lg">DigiLib Admin</span>
             <span className="w-1 h-1 rounded-full bg-teal-300" />
             <span className="text-slate-500 font-medium text-sm font-[family-name:var(--font-label)]">

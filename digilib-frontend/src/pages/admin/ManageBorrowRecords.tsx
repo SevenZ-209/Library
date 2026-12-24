@@ -88,7 +88,7 @@ export default function ManageBorrowRecords() {
   }
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 lg:p-8 max-w-7xl mx-auto space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold font-headline text-gray-900">Quản lý Mượn/Trả sách</h1>
         <Button onClick={fetchRecords} variant="secondary" size="sm">

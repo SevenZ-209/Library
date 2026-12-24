@@ -39,14 +39,14 @@ export default function DashboardPage() {
 
 
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
+    <div className="p-4 lg:p-8 space-y-8 max-w-7xl mx-auto">
       <div>
         <h2 className="font-headline font-extrabold text-3xl text-on-surface">Tổng quan Thư viện</h2>
       </div>
 
       <StatsGrid stats={stats} isLoading={isLoading} />
 
-      <div className="bg-surface-container-low p-8 rounded-xl h-96">
+      <div className="bg-surface-container-low p-4 lg:p-8 rounded-xl h-96">
         <h3 className="font-headline font-extrabold text-xl mb-6">Biểu đồ mượn sách</h3>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={stats?.chart_data || []}>
