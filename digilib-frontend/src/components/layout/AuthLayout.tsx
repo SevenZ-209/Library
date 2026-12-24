@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom';
+import { Link, Outlet } from 'react-router-dom';
 
 export function AuthLayout() {
   return (
@@ -21,18 +21,12 @@ export function AuthLayout() {
 
       <footer className="absolute bottom-0 left-0 right-0 bg-surface-container-low py-4">
         <div className="flex flex-wrap justify-center gap-6 px-4">
-          <a href="#" className="text-[10px] uppercase tracking-widest text-outline hover:text-primary transition-colors font-[family-name:var(--font-label)]">
-            Privacy
-          </a>
-          <a href="#" className="text-[10px] uppercase tracking-widest text-outline hover:text-primary transition-colors font-[family-name:var(--font-label)]">
-            Terms
-          </a>
-          <a href="#" className="text-[10px] uppercase tracking-widest text-outline hover:text-primary transition-colors font-[family-name:var(--font-label)]">
-            Institutional Access
-          </a>
-          <a href="#" className="text-[10px] uppercase tracking-widest text-outline hover:text-primary transition-colors font-[family-name:var(--font-label)]">
-            Contact
-          </a>
+          <Link to="/" className="text-[10px] uppercase tracking-widest text-outline hover:text-primary transition-colors font-[family-name:var(--font-label)]">
+            Trang chủ
+          </Link>
+          <Link to="/collections" className="text-[10px] uppercase tracking-widest text-outline hover:text-primary transition-colors font-[family-name:var(--font-label)]">
+            Bộ sưu tập
+          </Link>
         </div>
       </footer>
     </div>

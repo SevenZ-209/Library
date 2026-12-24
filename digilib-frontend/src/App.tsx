@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { useAuthStore } from '@/stores/authStore';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { AdminLayout } from '@/components/layout/AdminLayout';
@@ -11,6 +13,8 @@ import CollectionDetailPage from '@/pages/collections/CollectionDetail';
 import BookDetailPage from '@/pages/books/BookDetail';
 import LoginPage from '@/pages/auth/Login';
 import RegisterPage from '@/pages/auth/Register';
+import ForgotPasswordPage from '@/pages/auth/ForgotPassword';
+import ResetPasswordPage from '@/pages/auth/ResetPassword';
 import ProfilePage from '@/pages/user/Profile';
 import MyArchivePage from '@/pages/user/MyArchive';
 import NotFoundPage from '@/pages/error/NotFound';
@@ -23,6 +27,13 @@ import '@/styles/animations.css';
 import '@/styles/global.css';
 
 export default function App() {
+  const checkAuth = useAuthStore((state) => state.checkAuth);
+  const isHydrated = useAuthStore((state) => state.isHydrated);
+
+  useEffect(() => {
+    if (isHydrated) checkAuth();
+  }, [isHydrated, checkAuth]);
+
   return (
     <ErrorBoundary>
       <BrowserRouter>
@@ -30,6 +41,8 @@ export default function App() {
           <Route element={<AuthLayout />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password/:uid/:token" element={<ResetPasswordPage />} />
           </Route>
 
           <Route element={<MainLayout />}>

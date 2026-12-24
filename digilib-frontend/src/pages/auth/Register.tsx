@@ -52,6 +52,7 @@ export default function RegisterPage() {
       addToast('Đăng ký thành công!', 'success');
       navigate('/');
     } catch {
+      // Lỗi đã được lưu trong store và hiển thị phía trên form
     }
   };
 

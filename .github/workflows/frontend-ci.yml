@@ -31,4 +31,6 @@ jobs:
       working-directory: ./digilib-frontend
       run: |
         npm install
+        npm run lint
+        npm test
         npm run build

@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { Book, PaginatedResponse, BorrowRecord, DashboardStats } from '@/types/book.types';
+import type { Book, PaginatedResponse, PublicBorrowRecord, DashboardStats } from '@/types/book.types';
 
 export const bookService = {
   async getBooks(params?: {
@@ -19,8 +19,8 @@ export const bookService = {
     return response.data;
   },
 
-  async getBorrowHistory(bookId: number): Promise<BorrowRecord[]> {
-    const response = await api.get<BorrowRecord[] | { results: BorrowRecord[] }>(`/api/book/${bookId}/borrow-history/`);
+  async getBorrowHistory(bookId: number): Promise<PublicBorrowRecord[]> {
+    const response = await api.get<PublicBorrowRecord[] | { results: PublicBorrowRecord[] }>(`/api/book/${bookId}/borrow-history/`);
     const data = response.data;
     return Array.isArray(data) ? data : (data?.results ?? []);
   },
@@ -39,8 +39,12 @@ export const bookService = {
     return response.data;
   },
 
-  async updateBook(id: number, data: Partial<Book>): Promise<Book> {
-    const response = await api.patch<Book>(`/api/book/${id}/`, data);
+  async updateBook(id: number, formData: FormData): Promise<Book> {
+    const response = await api.patch<Book>(`/api/book/${id}/`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
     return response.data;
   },
 
@@ -50,11 +54,6 @@ export const bookService = {
 
   async borrowBook(bookId: number): Promise<void> {
     await api.post(`/api/borrower/`, { book_id: bookId });
-  },
-
-  async getAllBorrowRecords(): Promise<PaginatedResponse<BorrowRecord>> {
-    const response = await api.get<PaginatedResponse<BorrowRecord>>('/api/borrower/');
-    return response.data;
   },
 
   async confirmPickup(recordId: number): Promise<void> {

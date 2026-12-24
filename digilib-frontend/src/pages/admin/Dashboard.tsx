@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -15,7 +15,7 @@ export default function DashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
 
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setIsLoading(true);
     try {
       const statsData = await bookService.getDashboardStats();
@@ -26,7 +26,7 @@ export default function DashboardPage() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [addToast]);
 
   useEffect(() => {
     if (user?.role === 'librarian') {
@@ -34,19 +34,19 @@ export default function DashboardPage() {
       return;
     }
     fetchData();
-  }, [user, navigate]);
+  }, [user, navigate, fetchData]);
 
 
 
   return (
-    <div className="p-8 space-y-8 max-w-7xl mx-auto">
+    <div className="p-4 lg:p-8 space-y-8 max-w-7xl mx-auto">
       <div>
         <h2 className="font-headline font-extrabold text-3xl text-on-surface">Tổng quan Thư viện</h2>
       </div>
 
       <StatsGrid stats={stats} isLoading={isLoading} />
 
-      <div className="bg-surface-container-low p-8 rounded-xl h-96">
+      <div className="bg-surface-container-low p-4 lg:p-8 rounded-xl h-96">
         <h3 className="font-headline font-extrabold text-xl mb-6">Biểu đồ mượn sách</h3>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={stats?.chart_data || []}>

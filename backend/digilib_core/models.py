@@ -1,9 +1,9 @@
 from ckeditor_uploader.fields import RichTextUploadingField
 from cloudinary.models import CloudinaryField
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, F, CheckConstraint
-from rest_framework.exceptions import ValidationError
 
 
 class BaseModel(models.Model):
@@ -21,7 +21,7 @@ class User(AbstractUser):
     )
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='reader')
     phone = models.CharField(max_length=15, null=True, blank=True)
-    avatar = CloudinaryField(null=True)
+    avatar = CloudinaryField(null=True, blank=True)
 
     def __str__(self):
         return self.username
@@ -80,6 +80,8 @@ class BorrowRecord(models.Model):
         ('overdue', 'Quá hạn'),
         ('cancelled', 'Đã hủy'),
     )
+    ACTIVE_STATUSES = ('pending', 'borrowed', 'overdue')
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='borrow_records')
     book = models.ForeignKey(Book, on_delete=models.CASCADE, related_name='borrow_records')
 
@@ -92,6 +94,12 @@ class BorrowRecord(models.Model):
 
     def __str__(self):
         return f"{self.user.username} mượn {self.book.title}"
+
+    def cancel_reservation(self):
+        """Hủy phiếu đang chờ và trả lại bản sách. Gọi trong transaction, sau khi đã khóa phiếu."""
+        self.status = 'cancelled'
+        self.save(update_fields=['status'])
+        Book.objects.filter(pk=self.book_id).update(available_copies=F('available_copies') + 1)
 
 class Notification(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')

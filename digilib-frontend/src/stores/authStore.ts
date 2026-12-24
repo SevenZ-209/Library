@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@/types/auth.types';
 import { authService } from '@/services/auth.service';
+import { tokenStorage } from '@/lib/tokenStorage';
+
+export type ProfileUpdate = Partial<Pick<User, 'first_name' | 'last_name' | 'email' | 'phone'>>;
 
 interface AuthState {
   user: User | null;
@@ -10,7 +13,7 @@ interface AuthState {
   isLoading: boolean;
   isHydrated: boolean;
   error: string | null;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, remember?: boolean) => Promise<void>;
   register: (data: {
     first_name: string;
     last_name: string;
@@ -19,6 +22,7 @@ interface AuthState {
     password: string;
     phone?: string;
   }) => Promise<void>;
+  updateProfile: (data: ProfileUpdate) => Promise<void>;
   logout: () => void;
   checkAuth: () => Promise<void>;
   clearError: () => void;
@@ -37,16 +41,18 @@ export const useAuthStore = create<AuthState>()(
 
       setHydrated: () => set({ isHydrated: true }),
 
-      login: async (username, password) => {
+      login: async (username, password, remember = true) => {
         set({ isLoading: true, error: null });
         try {
-          await authService.login({ username, password });
+          await authService.login({ username, password }, remember);
           const user = await authService.getCurrentUser();
           set({ user, isAuthenticated: true, isLoading: false });
         } catch (err: unknown) {
-          const error = err as { response?: { data?: { detail?: string } } };
+          const error = err as { response?: { status?: number; data?: { detail?: string } } };
           const message =
-            error.response?.data?.detail || 'Đăng nhập thất bại. Vui lòng thử lại.';
+            error.response?.status === 401
+              ? 'Sai tên đăng nhập hoặc mật khẩu.'
+              : error.response?.data?.detail || 'Đăng nhập thất bại. Vui lòng thử lại.';
           set({ error: message, isLoading: false });
           throw new Error(message);
         }
@@ -82,6 +88,11 @@ export const useAuthStore = create<AuthState>()(
     }
   },
 
+      updateProfile: async (data) => {
+        const user = await authService.updateProfile(data);
+        set({ user });
+      },
+
       logout: () => {
         authService.logout();
         set({ user: null, token: null, isAuthenticated: false, isLoading: false, error: null });
@@ -89,15 +100,19 @@ export const useAuthStore = create<AuthState>()(
 
       checkAuth: async () => {
         if (!get().isHydrated) return;
-        const token = localStorage.getItem('accessToken');
+        const token = tokenStorage.getAccess();
         if (token) {
           try {
             const user = await authService.getCurrentUser();
             set({ user, isAuthenticated: true, token });
-          } catch {
+          } catch (err) {
+            if ((err as { response?: { status?: number } }).response?.status !== 401) return;
             authService.logout();
             set({ user: null, isAuthenticated: false, token: null });
           }
+        } else if (get().isAuthenticated) {
+          // Token đã mất (đóng trình duyệt khi không chọn "Ghi nhớ") nhưng user vẫn còn trong localStorage.
+          set({ user: null, isAuthenticated: false, token: null });
         }
       },
 

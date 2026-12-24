@@ -1,12 +1,16 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '@/stores/authStore';
 import { bookService } from '@/services/book.service';
 import { categoryService } from '@/services/category.service';
 import { useUIStore } from '@/stores/uiStore';
 import { useDebounce } from '@/hooks/useDebounce';
+import { Pagination } from '@/components/ui/Pagination';
+import { getErrorMessage, getTotalPages, htmlToText } from '@/lib/utils';
 import type { Book, Category } from '@/types/book.types';
 import { collectionService } from '@/services/collection.service';
 import type { Collection } from '@/types/collection.types';
+
+const EMPTY_FORM = { title: '', author: '', description: '', category: '', collection: '', total_copies: 1 };
 
 export default function ManageBooksPage() {
   const { user } = useAuthStore();
@@ -19,50 +23,71 @@ export default function ManageBooksPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery, 300);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [editingBook, setEditingBook] = useState<Book | null>(null);
   
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   
-  const [formData, setFormData] = useState({
-    title: '',
-    author: '',
-    category: '',
-    collection: '',
-    total_copies: 1,
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
 
-  const fetchData = async () => {
+  const fetchBooks = useCallback(async () => {
     try {
-      const [booksData, catsData, colsData] = await Promise.all([
-        bookService.getBooks(),
-        categoryService.getCategories(),
-        collectionService.getCollections()
-      ]);
-      setBooks(booksData.results || []);
-      setCategories(catsData);
-      setCollections(colsData.results || []);
-      if (catsData.length > 0) {
-        setFormData(prev => ({ ...prev, category: catsData[0].id.toString() }));
+      const data = await bookService.getBooks({ q: debouncedSearch || undefined, page: currentPage });
+      const pages = getTotalPages(data.count);
+      setBooks(data.results);
+      setTotalPages(pages);
+    } catch (err) {
+      // Trang cuối vừa bị xóa hết sách: lùi về trang trước.
+      if ((err as { response?: { status?: number } }).response?.status === 404 && currentPage > 1) {
+        setCurrentPage(currentPage - 1);
+        return;
       }
-    } catch {
       addToast('Lỗi tải dữ liệu', 'error');
     }
-  };
+  }, [debouncedSearch, currentPage, addToast]);
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    fetchBooks();
+  }, [fetchBooks]);
 
-  const filteredBooks = useMemo(() => {
-    if (!debouncedSearch) return books;
-    const query = debouncedSearch.toLowerCase();
-    return books.filter(
-      book =>
-        book.title.toLowerCase().includes(query) ||
-        book.author.toLowerCase().includes(query)
+  useEffect(() => {
+    Promise.all([
+      categoryService.getCategories(),
+      collectionService.getCollections({ page_size: 100 }),
+    ])
+      .then(([catsData, colsData]) => {
+        setCategories(catsData);
+        setCollections(colsData.results);
+      })
+      .catch(() => addToast('Lỗi tải thể loại và bộ sưu tập', 'error'));
+  }, [addToast]);
+
+  const openForm = (book: Book | null) => {
+    setEditingBook(book);
+    setImageFile(null);
+    setFormData(
+      book
+        ? {
+            title: book.title,
+            author: book.author,
+            description: htmlToText(book.description),
+            category: book.category?.toString() ?? '',
+            collection: '',
+            total_copies: book.total_copies,
+          }
+        : { ...EMPTY_FORM, category: categories[0]?.id.toString() ?? '' }
     );
-  }, [books, debouncedSearch]);
+    setShowForm(true);
+  };
+
+  const closeForm = () => {
+    setShowForm(false);
+    setEditingBook(null);
+    setImageFile(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,24 +103,27 @@ export default function ManageBooksPage() {
       data.append('author', formData.author);
       data.append('category', formData.category);
       data.append('total_copies', formData.total_copies.toString());
-      data.append('available_copies', formData.total_copies.toString());
+      // Khi sửa, chỉ gửi mô tả nếu có đổi để không làm mất định dạng soạn trong trang Admin.
+      if (!editingBook || formData.description !== htmlToText(editingBook.description)) {
+        data.append('description', formData.description);
+      }
       if (imageFile) {
         data.append('image', imageFile); 
       }
   
-      const newBook = await bookService.createBook(data); 
+      const savedBook = editingBook
+        ? await bookService.updateBook(editingBook.id, data)
+        : await bookService.createBook(data);
 
       if (formData.collection) {
-        await collectionService.addBookToCollection(parseInt(formData.collection), newBook.id);
+        await collectionService.addBookToCollection(parseInt(formData.collection), savedBook.id);
       }
       
-      addToast('Đăng sách thành công!', 'success');
-      setShowForm(false);
-      setImageFile(null);
-      setFormData(prev => ({ ...prev, collection: '' }));
-      fetchData();
-    } catch {
-      addToast('Thêm sách thất bại', 'error');
+      addToast(editingBook ? 'Đã cập nhật sách' : 'Đăng sách thành công!', 'success');
+      closeForm();
+      fetchBooks();
+    } catch (err) {
+      addToast(getErrorMessage(err, editingBook ? 'Cập nhật sách thất bại' : 'Thêm sách thất bại'), 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -125,13 +153,14 @@ export default function ManageBooksPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (!window.confirm("Bạn có chắc muốn xóa sách này? Dữ liệu không thể khôi phục!")) return;
+    if (!window.confirm("Bạn có chắc muốn xóa sách này khỏi thư viện?")) return;
     try {
       await bookService.deleteBook(id);
       addToast('Đã xóa sách', 'success');
-      fetchData();
-    } catch {
-      addToast('Lỗi khi xóa sách', 'error');
+      if (editingBook?.id === id) closeForm();
+      fetchBooks();
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Lỗi khi xóa sách'), 'error');
     }
   };
 
@@ -140,14 +169,14 @@ export default function ManageBooksPage() {
   }
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8">
-      <div className="flex justify-between items-end">
+    <div className="p-4 lg:p-8 max-w-7xl mx-auto space-y-8">
+      <div className="flex flex-wrap justify-between items-end gap-4">
         <div>
           <h2 className="font-headline font-extrabold text-3xl">Quản lý Sách</h2>
           <p className="text-on-surface-variant mt-1">Quản lý kho sách vật lý của thư viện</p>
         </div>
         <button 
-          onClick={() => setShowForm(!showForm)} 
+          onClick={() => (showForm ? closeForm() : openForm(null))}
           className="btn-gradient px-6 py-3 rounded-full flex items-center gap-2 font-bold"
         >
           <span className="material-symbols-outlined text-sm">{showForm ? 'close' : 'add'}</span> 
@@ -163,7 +192,10 @@ export default function ManageBooksPage() {
         <input
           type="text"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setCurrentPage(1);
+          }}
           placeholder="Tìm kiếm theo tên sách, tác giả..."
           className="w-full pl-12 pr-4 py-3 bg-surface-container-highest border-none rounded-xl text-on-surface focus:ring-2 focus:ring-primary outline-none transition-all"
         />
@@ -171,7 +203,7 @@ export default function ManageBooksPage() {
 
       {showForm && (
         <div className="bg-surface-container-lowest p-6 rounded-xl shadow-sm border border-outline-variant/30 animate-in fade-in slide-in-from-top-4">
-          <h3 className="font-headline font-bold text-xl mb-4 border-b border-outline-variant/20 pb-2">Thông tin sách mới</h3>
+          <h3 className="font-headline font-bold text-xl mb-4 border-b border-outline-variant/20 pb-2">{editingBook ? `Sửa sách: ${editingBook.title}` : 'Thông tin sách mới'}</h3>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
               <label className="text-xs font-bold text-on-surface-variant uppercase tracking-widest font-[family-name:var(--font-label)]">Tên sách</label>
@@ -203,6 +235,7 @@ export default function ManageBooksPage() {
                   onChange={e => setFormData({...formData, category: e.target.value})}
                   className="flex-1 px-4 py-3 bg-surface-container-highest border-none rounded-lg text-on-surface focus:ring-2 focus:ring-primary outline-none transition-all"
                 >
+                  <option value="">-- Chưa phân loại --</option>
                   {categories.map(cat => (
                     <option key={cat.id} value={cat.id}>{cat.name}</option>
                   ))}
@@ -224,7 +257,18 @@ export default function ManageBooksPage() {
                 type="number" 
                 min="1"
                 value={formData.total_copies}
-                onChange={e => setFormData({...formData, total_copies: parseInt(e.target.value)})}
+                onChange={e => setFormData({...formData, total_copies: parseInt(e.target.value) || 0})}
+                className="w-full px-4 py-3 bg-surface-container-highest border-none rounded-lg text-on-surface focus:ring-2 focus:ring-primary outline-none transition-all"
+              />
+            </div>
+
+            <div className="space-y-2 md:col-span-2">
+              <label htmlFor="description" className="text-xs font-bold text-on-surface-variant uppercase tracking-widest font-[family-name:var(--font-label)]">Mô tả</label>
+              <textarea
+                id="description"
+                rows={4}
+                value={formData.description}
+                onChange={e => setFormData({...formData, description: e.target.value})}
                 className="w-full px-4 py-3 bg-surface-container-highest border-none rounded-lg text-on-surface focus:ring-2 focus:ring-primary outline-none transition-all"
               />
             </div>
@@ -262,7 +306,7 @@ export default function ManageBooksPage() {
                 disabled={isSubmitting}
                 className="bg-primary hover:bg-primary-container text-white px-8 py-3 rounded-full font-bold transition-colors disabled:opacity-50"
               >
-                {isSubmitting ? 'Đang lưu...' : 'Lưu vào kho'}
+                {isSubmitting ? 'Đang lưu...' : editingBook ? 'Lưu thay đổi' : 'Lưu vào kho'}
               </button>
             </div>
           </form>
@@ -280,7 +324,7 @@ export default function ManageBooksPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-outline-variant/10">
-            {filteredBooks.map((book) => (
+            {books.map((book) => (
               <tr key={book.id} className="hover:bg-surface-container-low/50">
                 <td className="px-6 py-4 font-bold text-sm">{book.title}</td>
                 <td className="px-6 py-4 text-sm text-on-surface-variant">{book.author}</td>
@@ -289,13 +333,16 @@ export default function ManageBooksPage() {
                   <span className="text-on-surface-variant"> / {book.total_copies}</span>
                 </td>
                 <td className="px-6 py-4 text-right">
+                  <button onClick={() => openForm(book)} className="text-primary hover:bg-primary/10 font-bold text-xs px-3 py-2 rounded transition-colors">
+                    Sửa
+                  </button>
                   <button onClick={() => handleDelete(book.id)} className="text-error hover:bg-error/10 font-bold text-xs px-3 py-2 rounded transition-colors">
                     Xóa
                   </button>
                 </td>
               </tr>
             ))}
-            {filteredBooks.length === 0 && (
+            {books.length === 0 && (
               <tr>
                 <td colSpan={4} className="text-center py-8 text-on-surface-variant">
                   {debouncedSearch ? `Không tìm thấy sách nào cho "${debouncedSearch}"` : 'Chưa có sách nào trong kho.'}
@@ -305,6 +352,8 @@ export default function ManageBooksPage() {
           </tbody>
         </table>
       </div>
+
+      <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
 
       {showCategoryModal && (
         <div 

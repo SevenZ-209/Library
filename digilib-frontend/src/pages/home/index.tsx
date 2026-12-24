@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { BookCard } from '@/components/books/BookCard';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
-import { cn } from '@/lib/utils';
+import { cn, getTotalPages } from '@/lib/utils';
 import { useDebounce } from '@/hooks/useDebounce';
 import { bookService } from '@/services/book.service';
 import { categoryService } from '@/services/category.service';
@@ -50,8 +50,7 @@ export default function HomePage() {
       setTrendingBooks(trendingData.results?.slice(0, 10) || []); 
       setCategories(catsData);
 
-      const totalItems = booksData.count || 0;
-      setTotalPages(Math.ceil(totalItems / 8)); 
+      setTotalPages(getTotalPages(booksData.count || 0));
 
     } catch (err) {
       console.error('Failed to fetch data:', err);

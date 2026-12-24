@@ -1,9 +1,9 @@
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 from datetime import timedelta
 from rest_framework.test import APIClient
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
 
 from .models import User, Category, Book, BorrowRecord, Tag, Collection, CollectionBook
 
@@ -34,7 +34,7 @@ class BookModelTest(TestCase):
         with self.assertRaises(ValidationError) as context:
             book.clean()
 
-        self.assertIn('available_copies', context.exception.detail)
+        self.assertIn('available_copies', context.exception.message_dict)
 
     def test_book_negative_copies(self):
         book = Book(

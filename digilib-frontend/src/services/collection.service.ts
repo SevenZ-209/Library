@@ -5,6 +5,7 @@ export const collectionService = {
   async getCollections(params?: {
     q?: string;
     page?: number;
+    page_size?: number;
   }): Promise<PaginatedResponse<Collection>> {
     const response = await api.get<PaginatedResponse<Collection>>('/api/collection/', { params });
     return response.data;

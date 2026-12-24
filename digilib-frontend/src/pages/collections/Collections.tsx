@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useDebounce } from '@/hooks/useDebounce';
 import { collectionService } from '@/services/collection.service';
 import { bookService } from '@/services/book.service';
-import { getImageUrl } from '@/lib/utils';
+import { getImageUrl, getTotalPages } from '@/lib/utils';
 import type { Collection } from '@/types/collection.types';
 import type { Book } from '@/types/book.types';
 import { useAuthStore } from '@/stores/authStore';
@@ -43,8 +43,7 @@ export default function CollectionsPage() {
         setCollections(data.results);
       }
       
-      const totalItems = data.count || 0;
-      setTotalPages(Math.ceil(totalItems / 8));
+      setTotalPages(getTotalPages(data.count || 0));
     } catch (err) {
       console.error('Failed to fetch collections:', err);
       setFeaturedCollection(null);
@@ -168,7 +167,7 @@ export default function CollectionsPage() {
               Chưa có bộ sưu tập nào
             </h3>
             <p className="text-on-surface-variant">
-              Hãy tạo bộ sưu tập đầu tiên của bạn!
+              {isAdminOrLibrarian ? 'Hãy tạo bộ sưu tập đầu tiên của bạn!' : 'Thủ thư sẽ sớm thêm bộ sưu tập mới.'}
             </p>
           </div>
         ) : (
@@ -204,7 +203,7 @@ export default function CollectionsPage() {
                 }
                 const finalPages: (number | string)[] = [];
                 let lastAdded = 0;
-                for (let page of pages) {
+                for (const page of pages) {
                   if (lastAdded > 0 && page - lastAdded > 1) {
                     finalPages.push('...');
                   }
@@ -404,7 +403,7 @@ function CreateCollectionModal({ onClose, onSuccess }: { onClose: () => void; on
         submitData.append('cover_image', coverImage); 
       }
 
-      const newCollection = await collectionService.createCollection(submitData as any);
+      const newCollection = await collectionService.createCollection(submitData);
 
       if (selectedBooks.length > 0) {
         await Promise.all(

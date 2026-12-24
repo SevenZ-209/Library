@@ -1,19 +1,30 @@
-from datetime import timedelta
-from django.db.models.functions import ExtractMonth
+import logging
+from datetime import datetime, timedelta, timezone as dt_timezone
+
+from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.db.models.functions import ExtractMonth, ExtractYear
 from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework.response import Response
 from rest_framework import viewsets, generics, permissions, status, parsers, mixins
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from django.db.models import Q
 
 from digilib_core import serializers, paginators
 from digilib_core.models import Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook
 from digilib_core.permissions import IsLibrarianOrAdmin
 from digilib_core.serializers import BorrowRecordSerializer, CollectionSerializer
+from digilib_core.throttles import PasswordResetThrottle
+
+logger = logging.getLogger(__name__)
 
 
 def index(request):
@@ -32,13 +43,15 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
     queryset = Book.objects.select_related('category').filter(active=True).order_by('-id')
     pagination_class = paginators.BookPagination
 
+    ORDERING_FIELDS = {'id', 'title', 'author', 'created_date', 'available_copies'}
+
     def get_serializer_class(self):
         if self.action in ['list', 'retrieve']:
             return serializers.BookDetailSerializer
         return serializers.BookSerializer
 
     def get_permissions(self):
-        if self.action in ['create', 'partial_update', 'destroy', 'borrow_book']:
+        if self.action in ['create', 'partial_update', 'destroy', 'get_dashboard_stats']:
             return [IsLibrarianOrAdmin()]
 
         if self.action in ['list', 'retrieve', 'get_borrow_history']:
@@ -53,8 +66,9 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @transaction.atomic
     def partial_update(self, request, pk=None):
-        book = self.get_object()
+        book = get_object_or_404(Book.objects.select_for_update(), pk=pk, active=True)
 
         serializer = self.get_serializer(book, data=request.data, partial=True)
 
@@ -64,16 +78,31 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        book = get_object_or_404(Book.objects.select_for_update(), pk=kwargs['pk'], active=True)
+
+        if book.borrow_records.filter(status__in=BorrowRecord.ACTIVE_STATUSES).exists():
+            return Response(
+                {'detail': 'Sách đang có người giữ chỗ hoặc mượn, chưa thể xóa.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Ẩn sách thay vì xóa hẳn để không mất lịch sử mượn của độc giả.
+        book.active = False
+        book.save(update_fields=['active', 'updated_date'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     def get_queryset(self):
         query =self.queryset
 
         q= self.request.query_params.get('q')
 
         if q:
-            query = query.filter(title__icontains=q)
+            query = query.filter(Q(title__icontains=q) | Q(author__icontains=q))
 
         cate_id = self.request.query_params.get('category_id')
-        if cate_id:
+        if cate_id and cate_id.isdecimal():
             query = query.filter(category_id=cate_id)
 
         is_available = self.request.query_params.get('is_available')
@@ -85,86 +114,51 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
             query = query.filter(author__icontains=author)
 
         order_by = self.request.query_params.get('ordering')
-        if order_by:
-            if order_by == 'popular':
-                query = query.annotate(borrow_count=Count('borrow_records')).order_by('-borrow_count')
-            else:
-                query = query.order_by(order_by)
+        if order_by == 'popular':
+            query = query.annotate(borrow_count=Count('borrow_records')).order_by('-borrow_count', '-id')
+        elif order_by and order_by.removeprefix('-') in self.ORDERING_FIELDS:
+            query = query.order_by(order_by, '-id')
 
         return query
 
     @action(methods=['get'], url_path='borrow-history', detail=True)
     def get_borrow_history(self, request, pk=None):
         book = self.get_object()
-        history = book.borrow_records.all().order_by('-borrow_date')
-        serializer = serializers.BorrowRecordSerializer(history, many=True)
+        history = book.borrow_records.select_related('user', 'book').order_by('-borrow_date', '-id')
+
+        if IsLibrarianOrAdmin().has_permission(request, self):
+            serializer = serializers.BorrowRecordSerializer(history, many=True)
+        else:
+            history = history.exclude(status__in=['pending', 'cancelled'])
+            serializer = serializers.PublicBorrowHistorySerializer(history, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
-
-    @action(methods=['post'], url_path='borrow', detail=True)
-    def borrow_book(self, request, pk=None):
-        if not request.user.is_authenticated:
-            return Response(
-                {'error': 'Vui lòng đăng nhập để mượn sách.'},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
-
-        from django.utils import timezone
-        from datetime import timedelta
-
-        book = self.get_object()
-
-        if book.available_copies <= 0:
-            return Response(
-                {'error': 'Sách này hiện không có sẵn để mượn.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        existing_borrow = BorrowRecord.objects.filter(
-            user=request.user,
-            book=book,
-            status='borrowed'
-        ).first()
-
-        if existing_borrow:
-            return Response(
-                {'error': 'Bạn đã mượn cuốn sách này rồi.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        due_date = timezone.now() + timedelta(days=14)
-        borrow_record = BorrowRecord.objects.create(
-            user=request.user,
-            book=book,
-            due_date=due_date,
-            status='borrowed'
-        )
-
-        book.available_copies -= 1
-        book.save()
-
-        serializer = serializers.BorrowRecordSerializer(borrow_record)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(methods=['get'], url_path='dashboard-stats', detail=False)
     def get_dashboard_stats(self, request):
-        total_books = Book.objects.count()
+        total_books = Book.objects.filter(active=True).count()
         borrowed_books = BorrowRecord.objects.filter(status='borrowed').count()
         overdue_books = BorrowRecord.objects.filter(status='overdue').count()
-        active_users = User.objects.count()
-        monthly_stats = BorrowRecord.objects.annotate(
-            month=ExtractMonth('borrow_date')
-        ).values('month').annotate(
-            borrows=Count('id')
-        ).order_by('month')
+        active_users = User.objects.filter(is_active=True, role='reader').count()
+        # 12 tháng gần nhất, tháng không có lượt mượn vẫn hiện với giá trị 0.
+        now = timezone.now()
+        months = [
+            divmod(now.year * 12 + now.month - 1 - offset, 12)
+            for offset in range(11, -1, -1)
+        ]
+        first_year, first_month = months[0]
+        monthly_stats = BorrowRecord.objects.filter(
+            borrow_date__gte=datetime(first_year, first_month + 1, 1, tzinfo=dt_timezone.utc)
+        ).exclude(
+            status__in=['pending', 'cancelled']
+        ).annotate(
+            year=ExtractYear('borrow_date'), month=ExtractMonth('borrow_date')
+        ).values('year', 'month').annotate(borrows=Count('id')).order_by()
+        borrows = {(stat['year'], stat['month']): stat['borrows'] for stat in monthly_stats}
 
-        chart_data = []
-        for stat in monthly_stats:
-            if stat['month']:
-                chart_data.append({
-                    'name': f"T{stat['month']}",
-                    'borrows': stat['borrows']
-                })
-
+        chart_data = [
+            {'name': f'T{month + 1}/{year}', 'borrows': borrows.get((year, month + 1), 0)}
+            for year, month in months
+        ]
 
         return Response({
             'total_books': total_books,
@@ -190,6 +184,69 @@ class UserView(viewsets.ViewSet, generics.CreateAPIView):
 
         return Response(serializers.UserSerializer(user).data, status=status.HTTP_200_OK)
 
+    @action(methods=['post'], url_path='password-reset', detail=False,
+            permission_classes=[permissions.AllowAny], throttle_classes=[PasswordResetThrottle])
+    def request_password_reset(self, request):
+        s = serializers.PasswordResetRequestSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+
+        for user in User.objects.filter(email__iexact=s.validated_data['email'], is_active=True):
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password/{uid}/{token}"
+            try:
+                send_mail(
+                    subject='[DigiLib] Đặt lại mật khẩu',
+                    message=f"""Chào {user.username},
+
+Bạn vừa yêu cầu đặt lại mật khẩu DigiLib. Mở liên kết dưới đây để đặt mật khẩu mới:
+
+{link}
+
+Nếu bạn không yêu cầu, hãy bỏ qua email này, mật khẩu hiện tại vẫn giữ nguyên.
+
+Trân trọng,
+Đội ngũ DigiLib
+""",
+                    from_email=settings.EMAIL_HOST_USER,
+                    recipient_list=[user.email],
+                )
+            except Exception:
+                logger.exception('Không gửi được email đặt lại mật khẩu cho user %s', user.pk)
+
+        # Luôn trả lời giống nhau để không lộ email nào đã đăng ký.
+        return Response(
+            {'detail': 'Nếu email này đã đăng ký, bạn sẽ nhận được liên kết đặt lại mật khẩu.'},
+            status=status.HTTP_200_OK
+        )
+
+    @action(methods=['post'], url_path='password-reset/confirm', detail=False,
+            permission_classes=[permissions.AllowAny])
+    def confirm_password_reset(self, request):
+        s = serializers.PasswordResetConfirmSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+
+        try:
+            pk = urlsafe_base64_decode(s.validated_data['uid']).decode()
+            user = User.objects.get(pk=pk, is_active=True)
+        except (ValueError, OverflowError, User.DoesNotExist):
+            user = None
+
+        if user is None or not default_token_generator.check_token(user, s.validated_data['token']):
+            return Response(
+                {'detail': 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            serializers.check_password_strength(s.validated_data['new_password'], user)
+        except ValidationError as error:
+            return Response({'new_password': error.detail}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(s.validated_data['new_password'])
+        user.save(update_fields=['password'])
+        return Response({'detail': 'Đã đặt lại mật khẩu. Bạn có thể đăng nhập ngay.'}, status=status.HTTP_200_OK)
+
 class TagView(viewsets.ViewSet, generics.ListAPIView):
     queryset = Tag.objects.all()
     serializer_class = serializers.TagSerializer
@@ -205,14 +262,31 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             return BorrowRecord.objects.none()
         user = self.request.user
         if user.is_authenticated:
-            if user.role in ['librarian', 'admin']:
-                return BorrowRecord.objects.all().order_by('-id')
-            return BorrowRecord.objects.filter(user=user).order_by('-id')
+            query = BorrowRecord.objects.select_related('user', 'book').order_by('-id')
+            if user.role not in ['librarian', 'admin']:
+                query = query.filter(user=user)
+            return self.filter_records(query)
         return BorrowRecord.objects.none()
+
+    def filter_records(self, query):
+        record_status = self.request.query_params.get('status')
+        if record_status in dict(BorrowRecord.STATUS_CHOICES):
+            query = query.filter(status=record_status)
+
+        q = self.request.query_params.get('q', '').strip()
+        if q:
+            condition = Q(user__username__icontains=q) | Q(book__title__icontains=q)
+            record_id = q.removeprefix('#')
+            if record_id.isdecimal():
+                condition |= Q(id=int(record_id))
+            query = query.filter(condition)
+
+        return query
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
-        user = request.user
+        # Khóa dòng user để hai yêu cầu gửi cùng lúc không vượt giới hạn mượn.
+        user = User.objects.select_for_update().get(pk=request.user.pk)
         book_id = request.data.get('book_id')
 
         has_overdue = BorrowRecord.objects.filter(
@@ -242,15 +316,15 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             )
 
         try:
-            book = Book.objects.select_for_update().get(id=book_id)
-        except Book.DoesNotExist:
+            book = Book.objects.select_for_update().get(id=book_id, active=True)
+        except (Book.DoesNotExist, ValueError, TypeError):
             return Response({"detail": "Sách không tồn tại."}, status=status.HTTP_404_NOT_FOUND)
 
         if book.available_copies <= 0:
             return Response({"detail": "Sách này đã hết bản có sẵn để mượn."}, status=status.HTTP_400_BAD_REQUEST)
 
         existing_borrow = BorrowRecord.objects.filter(
-            user=user, book=book, status__in=['borrowed', 'overdue', 'pending']
+            user=user, book=book, status__in=BorrowRecord.ACTIVE_STATUSES
         ).exists()
 
         if existing_borrow:
@@ -308,6 +382,12 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
         if record.status == 'returned':
             return Response({"detail": "Sách này đã được duyệt trả trước đó rồi."}, status=status.HTTP_400_BAD_REQUEST)
 
+        if record.status not in ['borrowed', 'overdue']:
+            return Response(
+                {"detail": "Chỉ duyệt trả được phiếu đang mượn hoặc quá hạn."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         book = Book.objects.select_for_update().get(id=record.book.id)
 
         record.status = 'returned'
@@ -321,6 +401,27 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             "detail": "Đã duyệt trả sách thành công.",
             "book_available_copies": book.available_copies
         }, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='cancel')
+    @transaction.atomic
+    def cancel(self, request, pk=None):
+        records = BorrowRecord.objects.select_for_update()
+        if request.user.role not in ['librarian', 'admin']:
+            records = records.filter(user=request.user)
+
+        try:
+            record = records.get(pk=pk)
+        except (BorrowRecord.DoesNotExist, ValueError):
+            return Response({"detail": "Không tìm thấy phiếu mượn."}, status=status.HTTP_404_NOT_FOUND)
+
+        if record.status != 'pending':
+            return Response(
+                {"detail": "Chỉ hủy được phiếu đang chờ nhận sách."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        record.cancel_reservation()
+        return Response({"detail": "Đã hủy giữ chỗ.", "status": record.status}, status=status.HTTP_200_OK)
 
 class NotificationViewSet(viewsets.ViewSet, generics.ListAPIView):
     serializer_class = serializers.NotificationSerializer
@@ -415,13 +516,9 @@ class CollectionViewSet(mixins.CreateModelMixin, viewsets.ViewSet, generics.List
             return Response({'detail': 'Sách không có trong bộ sưu tập.'}, status=status.HTTP_404_NOT_FOUND)
 
     def create(self, request):
-        data = request.data.copy()
-        if not data.get('curator') and request.user.is_authenticated:
-            data['curator'] = request.user.id
-
-        serializer = CollectionSerializer(data=data)
+        serializer = CollectionSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(curator=serializer.validated_data.get('curator') or request.user)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

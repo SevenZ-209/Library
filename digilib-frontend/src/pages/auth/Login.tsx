@@ -17,7 +17,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const { login, isLoading, error, clearError } = useAuthStore();
   const { addToast } = useUIStore();
-  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
 
   const {
     register,
@@ -30,7 +30,7 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginForm) => {
     clearError();
     try {
-      await login(data.username, data.password);
+      await login(data.username, data.password, rememberMe);
       addToast('Đăng nhập thành công!', 'success');
       navigate('/');
     } catch {
@@ -109,7 +109,7 @@ export default function LoginPage() {
                 className="sr-only peer"
               />
               <div className="w-5 h-5 bg-surface-container-highest rounded-lg peer-checked:bg-primary transition-colors flex items-center justify-center">
-                <span className="material-symbols-outlined text-on-primary text-sm opacity-0 peer-checked:opacity-100">
+                <span className={`material-symbols-outlined text-on-primary text-sm ${rememberMe ? '' : 'opacity-0'}`}>
                   check
                 </span>
               </div>
@@ -118,12 +118,12 @@ export default function LoginPage() {
               Ghi nhớ đăng nhập
             </span>
           </label>
-          <a
-            href="#"
+          <Link
+            to="/forgot-password"
             className="text-sm font-semibold text-primary hover:text-primary-container transition-colors duration-300 underline-offset-4 hover:underline font-[family-name:var(--font-label)]"
           >
             Quên mật khẩu?
-          </a>
+          </Link>
         </div>
 
         <button

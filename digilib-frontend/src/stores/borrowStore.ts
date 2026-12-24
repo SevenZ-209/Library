@@ -1,25 +1,13 @@
 import { create } from 'zustand';
 import { borrowService } from '../services/borrow.service';
-
-export interface BorrowRecord {
-  id: number;
-  borrower_name: string;
-  borrower_phone: string;
-  book_title: string;
-  borrow_date: string;
-  due_date: string;
-  return_date: string | null;
-  status: 'pending' | 'borrowed' | 'returned' | 'overdue' | 'cancelled';
-  note: string | null;
-  book_id?: number;
-  book_image?: string | null;
-}
+import type { BorrowRecord } from '@/types/book.types';
 
 interface BorrowState {
   records: BorrowRecord[];
   isLoading: boolean;
   error: string | null;
   fetchRecords: () => Promise<void>;
+  cancelRecord: (id: number) => Promise<void>;
 }
 
 export const useBorrowStore = create<BorrowState>()((set) => ({
@@ -36,5 +24,12 @@ export const useBorrowStore = create<BorrowState>()((set) => ({
       set({ error: 'Failed to fetch borrow records', isLoading: false });
       console.error('Failed to fetch borrow records:', error);
     }
+  },
+
+  cancelRecord: async (id) => {
+    await borrowService.cancel(id);
+    set((state) => ({
+      records: state.records.map((r) => (r.id === id ? { ...r, status: 'cancelled' as const } : r)),
+    }));
   },
 }));
