@@ -19,6 +19,7 @@ r.register('book', views.BookView, basename='book')
 r.register('tag', views.TagView, basename='tag')
 r.register('user', views.UserView, basename='user')
 r.register('borrower', views.BorrowRecordViewSet, basename='borrower')
+r.register('waitlist', views.WaitlistViewSet, basename='waitlist')
 r.register('notification', views.NotificationViewSet, basename='notification')
 r.register('collection', views.CollectionViewSet, basename='collection')
 

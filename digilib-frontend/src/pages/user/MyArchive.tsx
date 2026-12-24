@@ -4,7 +4,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { useBorrowStore } from '@/stores/borrowStore';
 import { useUIStore } from '@/stores/uiStore';
 import { formatDate, formatDateTime, getErrorMessage, getImageUrl } from '@/lib/utils';
-import type { BorrowRecord } from '@/types/book.types';
+import { waitlistService } from '@/services/waitlist.service';
+import type { BorrowRecord, WaitlistEntry } from '@/types/book.types';
 import '@/styles/view-transitions.css';
 
 type TabType = 'borrowed' | 'returned' | 'overdue' | 'cancelled';
@@ -16,6 +17,7 @@ export default function MyArchivePage() {
   const [activeTab, setActiveTab] = useState<TabType>('borrowed');
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
   const isAdminOrLibrarian = user?.role === 'admin' || user?.role === 'librarian';
 
   useEffect(() => {
@@ -28,6 +30,7 @@ export default function MyArchivePage() {
   useEffect(() => {
     if (isAuthenticated && !isAdminOrLibrarian) {
       fetchRecords();
+      waitlistService.getEntries().then(setWaitlist).catch((err) => console.error('Failed to fetch waitlist:', err));
     }
   }, [isAuthenticated, isAdminOrLibrarian, fetchRecords]);
 
@@ -51,6 +54,17 @@ export default function MyArchivePage() {
       addToast(getErrorMessage(err, 'Không hủy được. Vui lòng thử lại.'), 'error');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleLeaveWaitlist = async (entry: WaitlistEntry) => {
+    if (!window.confirm(`Hủy đặt trước cuốn "${entry.book_title}"?`)) return;
+    try {
+      await waitlistService.leave(entry.id);
+      setWaitlist((entries) => entries.filter((e) => e.id !== entry.id));
+      addToast('Đã hủy đặt trước', 'success');
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Không hủy được. Vui lòng thử lại.'), 'error');
     }
   };
 
@@ -174,6 +188,30 @@ export default function MyArchivePage() {
           Bạn đang có <span className="font-semibold text-primary">{borrowedCount}</span> cuốn sách chờ đọc.
         </p>
       </header>
+
+      {waitlist.length > 0 && (
+        <section className="mb-10 bg-surface-container-low rounded-2xl p-6">
+          <h2 className="font-headline font-bold text-xl mb-4">Đang đặt trước</h2>
+          <ul className="divide-y divide-outline-variant/20">
+            {waitlist.map((entry) => (
+              <li key={entry.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <Link to={`/book/${entry.book_id}`} className="font-semibold hover:text-primary">{entry.book_title}</Link>
+                  <p className="text-sm text-on-surface-variant">
+                    Đứng thứ {entry.position} trong hàng chờ, đặt ngày {formatDate(entry.created_date)}
+                  </p>
+                </div>
+                <button
+                  onClick={() => handleLeaveWaitlist(entry)}
+                  className="px-4 py-2 rounded-full bg-error/10 text-error hover:bg-error/20 text-sm font-semibold transition-colors"
+                >
+                  Hủy đặt trước
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="flex items-center gap-4 mb-10 overflow-x-auto pb-2 no-scrollbar">
         {[

@@ -4,9 +4,9 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
-from django.db.models.functions import ExtractMonth, ExtractYear
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, IntegerField, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce, ExtractMonth, ExtractYear
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -17,11 +17,11 @@ from rest_framework.views import APIView
 from rest_framework import viewsets, generics, permissions, status, parsers, mixins
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from django.db.models import Q
 
-from digilib_core import serializers, paginators
+from digilib_core import paginators, serializers, services
 from digilib_core.models import (
-    Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook, LibraryPolicy
+    Category, Book, User, Tag, BorrowRecord, Collection, CollectionBook, LibraryPolicy,
+    WaitlistEntry,
 )
 from digilib_core.permissions import IsAdmin, IsLibrarianOrAdmin
 from digilib_core.serializers import BorrowRecordSerializer, CollectionSerializer
@@ -92,7 +92,8 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
         serializer = self.get_serializer(book, data=request.data, partial=True)
 
         if serializer.is_valid():
-            serializer.save()
+            book = serializer.save()
+            services.offer_copies(book)
             return Response(serializer.data, status=status.HTTP_200_OK)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -110,10 +111,20 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
         # Ẩn sách thay vì xóa hẳn để không mất lịch sử mượn của độc giả.
         book.active = False
         book.save(update_fields=['active', 'updated_date'])
+        for entry in book.waitlist.select_related('user').filter(status='waiting'):
+            entry.status = 'cancelled'
+            entry.save(update_fields=['status'])
+            services.notify(
+                entry.user, title='Đặt trước đã hủy',
+                message=f'Thư viện không còn cho mượn cuốn "{book.title}" nên lượt đặt trước của bạn đã hủy.')
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
-        query =self.queryset
+        # Đếm bằng truy vấn con để không nhân số dòng khi xếp theo lượt mượn.
+        waiting = WaitlistEntry.objects.filter(
+            book=OuterRef('pk'), status='waiting'
+        ).order_by().values('book').annotate(total=Count('pk')).values('total')
+        query = self.queryset.annotate(waiting_count=Coalesce(Subquery(waiting, output_field=IntegerField()), 0))
 
         q= self.request.query_params.get('q')
 
@@ -270,6 +281,14 @@ class TagView(viewsets.ViewSet, generics.ListAPIView):
     queryset = Tag.objects.all()
     serializer_class = serializers.TagSerializer
 
+def lock_book(book_id):
+    """Khóa sách để giữ chỗ hoặc xếp hàng, hoặc None nếu không có."""
+    try:
+        return Book.objects.select_for_update().get(pk=book_id, active=True)
+    except (Book.DoesNotExist, ValueError, TypeError):
+        return None
+
+
 class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView):
     queryset = BorrowRecord.objects.all()
     serializer_class = BorrowRecordSerializer
@@ -304,64 +323,27 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
+        book = lock_book(request.data.get('book_id'))
+        if book is None:
+            return Response({"detail": "Sách không tồn tại."}, status=status.HTTP_404_NOT_FOUND)
+
         # Khóa dòng user để hai yêu cầu gửi cùng lúc không vượt giới hạn mượn.
         user = User.objects.select_for_update().get(pk=request.user.pk)
         policy = LibraryPolicy.current()
-        book_id = request.data.get('book_id')
 
-        has_overdue = BorrowRecord.objects.filter(
-            Q(user=user) &
-            (
-                    Q(status='overdue') |
-                    Q(status='borrowed', due_date__lt=timezone.now())
-            )
-        ).exists()
-
-        if has_overdue:
-            return Response(
-                {"detail": "Tài khoản của bạn đang có sách quá hạn. Vui lòng trả sách trước khi mượn thêm!"},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        active_borrows_count = BorrowRecord.objects.filter(
-            user=user,
-            status__in=['borrowed', 'pending']
-        ).count()
-
-        if active_borrows_count >= policy.max_active_borrows:
-            return Response(
-                {"detail": f"Bạn đã đạt giới hạn mượn (đang giữ chỗ/mượn tối đa {policy.max_active_borrows} cuốn). "
-                           "Vui lòng trả hoặc hủy sách cũ!"},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        try:
-            book = Book.objects.select_for_update().get(id=book_id, active=True)
-        except (Book.DoesNotExist, ValueError, TypeError):
-            return Response({"detail": "Sách không tồn tại."}, status=status.HTTP_404_NOT_FOUND)
+        blocked = services.borrowing_block(user, policy, book)
+        if blocked:
+            return Response({"detail": blocked}, status=status.HTTP_403_FORBIDDEN)
 
         if book.available_copies <= 0:
             return Response({"detail": "Sách này đã hết bản có sẵn để mượn."}, status=status.HTTP_400_BAD_REQUEST)
 
-        existing_borrow = BorrowRecord.objects.filter(
-            user=user, book=book, status__in=BorrowRecord.ACTIVE_STATUSES
-        ).exists()
-
-        if existing_borrow:
+        if user.borrow_records.filter(book=book, status__in=BorrowRecord.ACTIVE_STATUSES).exists():
             return Response({"detail": "Bạn đang mượn hoặc đã đặt giữ chỗ cuốn sách này rồi."},
                             status=status.HTTP_400_BAD_REQUEST)
 
-        book.available_copies -= 1
-        book.save()
-
-        temp_due_date = timezone.now() + timedelta(hours=policy.hold_hours)
-
-        record = BorrowRecord.objects.create(
-            user=user,
-            book=book,
-            due_date=temp_due_date,
-            status='pending'
-        )
+        record = services.reserve_copy(user, book, policy)
+        user.waitlist.filter(book=book, status='waiting').update(status='offered')
 
         serializer = self.get_serializer(record)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -408,14 +390,10 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        book = Book.objects.select_for_update().get(id=record.book.id)
-
         record.status = 'returned'
         record.return_date = timezone.now()
         record.save()
-
-        book.available_copies += 1
-        book.save()
+        book = services.release_copy(record.book_id)
 
         return Response({
             "detail": "Đã duyệt trả sách thành công.",
@@ -447,6 +425,8 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
             error = "Chỉ gia hạn được sách đang mượn."
         elif record.renewal_count >= policy.max_renewals:
             error = f"Phiếu này đã dùng hết {policy.max_renewals} lần gia hạn."
+        elif WaitlistEntry.objects.filter(book_id=record.book_id, status='waiting').exists():
+            error = "Đang có độc giả khác chờ cuốn này nên chưa gia hạn được."
         if error:
             return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -468,8 +448,60 @@ class BorrowRecordViewSet(viewsets.ViewSet, generics.ListAPIView, generics.Retri
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        record.cancel_reservation()
+        services.cancel_reservation(record)
         return Response({"detail": "Đã hủy giữ chỗ.", "status": record.status}, status=status.HTTP_200_OK)
+
+class WaitlistViewSet(viewsets.ViewSet, generics.ListAPIView):
+    """Đặt trước sách đang hết. Độc giả chỉ thấy lượt của mình, thủ thư thấy tất cả."""
+
+    serializer_class = serializers.WaitlistEntrySerializer
+    permission_classes = [permissions.IsAuthenticated]
+    pagination_class = paginators.BookPagination
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return WaitlistEntry.objects.none()
+        query = WaitlistEntry.objects.select_related('user', 'book').filter(status='waiting')
+        if self.request.user.role not in ['librarian', 'admin']:
+            query = query.filter(user=self.request.user)
+        book_id = self.request.query_params.get('book_id')
+        if book_id and book_id.isdecimal():
+            query = query.filter(book_id=book_id)
+        return query
+
+    @transaction.atomic
+    def create(self, request):
+        book = lock_book(request.data.get('book_id'))
+        if book is None:
+            return Response({"detail": "Sách không tồn tại."}, status=status.HTTP_404_NOT_FOUND)
+
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        if book.available_copies > 0:
+            error = "Sách đang còn, bạn có thể mượn ngay."
+        elif user.borrow_records.filter(book=book, status__in=BorrowRecord.ACTIVE_STATUSES).exists():
+            error = "Bạn đang mượn hoặc đã giữ chỗ cuốn sách này rồi."
+        elif user.waitlist.filter(book=book, status='waiting').exists():
+            error = "Bạn đã đặt trước cuốn sách này rồi."
+        else:
+            error = None
+        if error:
+            return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)
+
+        blocked = services.borrowing_block(user, LibraryPolicy.current(), book)
+        if blocked:
+            return Response({"detail": blocked}, status=status.HTTP_403_FORBIDDEN)
+
+        entry = WaitlistEntry.objects.create(user=user, book=book)
+        return Response(self.get_serializer(entry).data, status=status.HTTP_201_CREATED)
+
+    def destroy(self, request, pk=None):
+        # Chỉ hủy khi còn chờ, phòng khi vừa có sách và lượt này đã được giữ chỗ.
+        entry = get_object_or_404(self.get_queryset(), pk=pk)
+        if not WaitlistEntry.objects.filter(pk=entry.pk, status='waiting').update(status='cancelled'):
+            return Response({"detail": "Sách vừa được giữ cho bạn, hãy hủy ở phiếu giữ chỗ."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class NotificationViewSet(viewsets.ViewSet, generics.ListAPIView):
     serializer_class = serializers.NotificationSerializer

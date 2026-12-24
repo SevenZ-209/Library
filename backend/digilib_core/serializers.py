@@ -5,7 +5,8 @@ from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
 from .models import (
-    Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook, LibraryPolicy
+    Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook, LibraryPolicy,
+    WaitlistEntry,
 )
 
 
@@ -59,13 +60,15 @@ class BookDetailSerializer(serializers.ModelSerializer):
         slug_field='name'
     )
 
+    waiting_count = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = Book
         fields = [
             'id', 'title', 'author',
             'category', 'category_name',
             'description', 'image','tags',
-            'total_copies', 'available_copies',
+            'total_copies', 'available_copies', 'waiting_count',
             'created_date', 'updated_date'
         ]
 
@@ -101,6 +104,20 @@ class BorrowRecordSerializer(serializers.ModelSerializer):
         if obj.book.image:
             return obj.book.image.url
         return None
+
+class WaitlistEntrySerializer(serializers.ModelSerializer):
+    username = serializers.ReadOnlyField(source='user.username')
+    book_title = serializers.ReadOnlyField(source='book.title')
+    book_image = serializers.SerializerMethodField()
+    position = serializers.ReadOnlyField()
+
+    class Meta:
+        model = WaitlistEntry
+        fields = ['id', 'book_id', 'book_title', 'book_image', 'username', 'position', 'created_date']
+
+    def get_book_image(self, obj):
+        return obj.book.image.url if obj.book.image else None
+
 
 class PublicBorrowHistorySerializer(serializers.ModelSerializer):
     """Lịch sử mượn cho người xem bất kỳ: không lộ tên và số điện thoại độc giả."""

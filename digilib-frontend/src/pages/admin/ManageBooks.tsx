@@ -331,6 +331,9 @@ export default function ManageBooksPage() {
                 <td className="px-6 py-4 text-sm">
                   <span className="font-bold text-primary">{book.available_copies}</span>
                   <span className="text-on-surface-variant"> / {book.total_copies}</span>
+                  {book.waiting_count > 0 && (
+                    <span className="block text-xs text-tertiary font-semibold">{book.waiting_count} người đặt trước</span>
+                  )}
                 </td>
                 <td className="px-6 py-4 text-right">
                   <button onClick={() => openForm(book)} className="text-primary hover:bg-primary/10 font-bold text-xs px-3 py-2 rounded transition-colors">

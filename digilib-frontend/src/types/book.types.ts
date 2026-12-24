@@ -9,6 +9,7 @@ export interface Book {
   tags: string[];
   total_copies: number;
   available_copies: number;
+  waiting_count: number;
   created_date: string;
   updated_date: string;
 }
@@ -37,6 +38,17 @@ export interface BorrowRecord {
   book_image?: string | null;
   renewal_count: number;
   renewals_left: number;
+}
+
+/** Một lượt đặt trước đang chờ sách về. */
+export interface WaitlistEntry {
+  id: number;
+  book_id: number;
+  book_title: string;
+  book_image: string | null;
+  username: string;
+  position: number;
+  created_date: string;
 }
 
 /** Bản công khai của lịch sử mượn: API không trả tên và số điện thoại độc giả. */

@@ -216,6 +216,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'digilib_core.tasks.expire_pending_reservations',
         'schedule': crontab(minute='*/15'),
     },
+    'offer_waiting_books_every_15_minutes': {
+        'task': 'digilib_core.tasks.offer_waiting_books',
+        'schedule': crontab(minute='5-59/15'),
+    },
 }
 
 # Email Configuration (SMTP Gmail)
@@ -223,5 +227,7 @@ EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
+# Máy chủ email không trả lời thì bỏ qua, không để người dùng chờ mãi.
+EMAIL_TIMEOUT = 10
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
