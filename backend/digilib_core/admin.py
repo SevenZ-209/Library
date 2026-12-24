@@ -3,9 +3,17 @@ from django.db.models import Count
 from django.template.response import TemplateResponse
 from django.urls import path
 from django.utils.safestring import mark_safe
-from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook
-from .models import Category, Book, BorrowRecord
+from .models import Category, Book, BorrowRecord, Tag, User, Collection, CollectionBook, LibraryPolicy
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+
+
+@admin.register(LibraryPolicy)
+class LibraryPolicyAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return not LibraryPolicy.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Book)

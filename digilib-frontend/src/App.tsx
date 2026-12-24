@@ -21,6 +21,7 @@ import NotFoundPage from '@/pages/error/NotFound';
 import DashboardPage from '@/pages/admin/Dashboard';
 import ManageBooksPage from '@/pages/admin/ManageBooks';
 import ManageBorrowRecordsPage from '@/pages/admin/ManageBorrowRecords';
+import LibrarySettingsPage from '@/pages/admin/LibrarySettings';
 
 import '@/styles/view-transitions.css';
 import '@/styles/animations.css';
@@ -73,6 +74,14 @@ export default function App() {
             <Route index element={<DashboardPage />} />
             <Route path="books" element={<ManageBooksPage />} />
             <Route path="borrows" element={<ManageBorrowRecordsPage />} />
+            <Route
+              path="settings"
+              element={
+                <PrivateRoute allowedRoles={['admin']}>
+                  <LibrarySettingsPage />
+                </PrivateRoute>
+              }
+            />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

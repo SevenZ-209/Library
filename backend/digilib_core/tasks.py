@@ -75,7 +75,7 @@ Vui lòng sắp xếp thời gian trả sách đúng hạn.''',
 
 @shared_task
 def expire_pending_reservations():
-    """Hủy phiếu giữ chỗ quá 24h chưa đến nhận, trả bản sách về kho."""
+    """Hủy phiếu giữ chỗ quá hạn chưa đến nhận, trả bản sách về kho."""
     expired_ids = BorrowRecord.objects.filter(
         status='pending', due_date__lt=timezone.now()
     ).values_list('pk', flat=True)
@@ -91,7 +91,8 @@ def expire_pending_reservations():
             Notification.objects.create(
                 user=record.user,
                 title='Giữ chỗ đã hết hạn',
-                message=f'Bạn chưa đến nhận cuốn "{record.book.title}" trong 24 giờ nên phiếu giữ chỗ đã được hủy.'
+                message=f'Bạn chưa đến nhận cuốn "{record.book.title}" trước {format_local(record.due_date, "%H:%M %d/%m/%Y")} '
+                        'nên phiếu giữ chỗ đã được hủy.'
             )
             cancelled_count += 1
 

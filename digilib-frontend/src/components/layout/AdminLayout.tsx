@@ -5,23 +5,12 @@ import { cn } from '@/lib/utils';
 import { ToastContainer } from '@/components/ui/Toast';
 
 
-const getNavItems = (role: string | undefined) => {
-  const items = [];
-
-  if (role === 'admin') {
-    items.push({ path: '/admin', icon: 'dashboard', label: 'Tổng quan' });
-    items.push({ path: '/admin/books', icon: 'menu_book', label: 'Quản lý Sách' });
-    items.push({ path: '/admin/borrows', icon: 'list_alt', label: 'Quản lý Mượn trả' });
-  }
-  
-
-  if (role === 'librarian') {
-    items.push({ path: '/admin/books', icon: 'menu_book', label: 'Quản lý Sách' });
-    items.push({ path: '/admin/borrows', icon: 'list_alt', label: 'Quản lý Mượn trả' });
-  }
-  
-  return items;
-};
+const NAV_ITEMS = [
+  { path: '/admin', icon: 'dashboard', label: 'Tổng quan', adminOnly: true },
+  { path: '/admin/books', icon: 'menu_book', label: 'Quản lý Sách' },
+  { path: '/admin/borrows', icon: 'list_alt', label: 'Quản lý Mượn trả' },
+  { path: '/admin/settings', icon: 'tune', label: 'Quy định mượn', adminOnly: true },
+];
 
 
 export function AdminLayout() {
@@ -68,7 +57,7 @@ export function AdminLayout() {
 
 
         <nav className="flex-1 space-y-1">
-          {getNavItems(user?.role).map((item) => {
+          {NAV_ITEMS.filter((item) => user?.role === 'admin' || !item.adminOnly).map((item) => {
             const isActive = location.pathname === item.path;
             return (
               <Link
@@ -124,7 +113,7 @@ export function AdminLayout() {
             <span className="text-teal-700 font-headline font-bold text-lg">DigiLib Admin</span>
             <span className="w-1 h-1 rounded-full bg-teal-300" />
             <span className="text-slate-500 font-medium text-sm font-[family-name:var(--font-label)]">
-              {location.pathname === '/admin' ? 'Overview' : location.pathname.replace('/admin/', '').charAt(0).toUpperCase() + location.pathname.replace('/admin/', '').slice(1)}
+              {NAV_ITEMS.find((item) => item.path === location.pathname)?.label}
             </span>
           </div>
 

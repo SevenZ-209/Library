@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { Book, PaginatedResponse, PublicBorrowRecord, DashboardStats } from '@/types/book.types';
+import type { Book, BorrowRecord, PaginatedResponse, PublicBorrowRecord, DashboardStats } from '@/types/book.types';
 
 export const bookService = {
   async getBooks(params?: {
@@ -52,8 +52,9 @@ export const bookService = {
     await api.delete(`/api/book/${id}/`);
   },
 
-  async borrowBook(bookId: number): Promise<void> {
-    await api.post(`/api/borrower/`, { book_id: bookId });
+  async borrowBook(bookId: number): Promise<BorrowRecord> {
+    const response = await api.post<BorrowRecord>('/api/borrower/', { book_id: bookId });
+    return response.data;
   },
 
   async confirmPickup(recordId: number): Promise<void> {

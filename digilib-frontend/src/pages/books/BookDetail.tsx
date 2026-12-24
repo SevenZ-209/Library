@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { BookCardSkeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/stores/authStore';
 import { useUIStore } from '@/stores/uiStore';
-import { formatDate, getErrorMessage, getImageUrl, htmlToText } from '@/lib/utils';
+import { formatDate, formatDateTime, getErrorMessage, getImageUrl, htmlToText } from '@/lib/utils';
 import type { Book, PublicBorrowRecord } from '@/types/book.types';
 
 import '@/styles/view-transitions.css';
@@ -71,8 +71,8 @@ export default function BookDetailPage() {
 
     try {
       setIsBorrowing(true);
-      await bookService.borrowBook(book.id);
-      addToast('Giữ chỗ thành công! Vui lòng đến quầy nhận sách trong 24h.', 'success');
+      const record = await bookService.borrowBook(book.id);
+      addToast(`Giữ chỗ thành công! Vui lòng đến quầy nhận sách trước ${formatDateTime(record.due_date)}.`, 'success');
       setHasBorrowed(true);
       setBook({ ...book, available_copies: book.available_copies - 1 });
     } catch (err) {

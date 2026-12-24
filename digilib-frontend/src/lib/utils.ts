@@ -38,6 +38,10 @@ export function formatDate(date: string | Date): string {
   });
 }
 
+export function formatDateTime(date: string): string {
+  return new Date(date).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 export type AvailabilityStatus = 'available' | 'limited' | 'unavailable';
 
 export function getAvailabilityStatus(available: number, total: number): AvailabilityStatus {

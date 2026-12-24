@@ -4,7 +4,15 @@ from django.utils import translation
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
-from .models import Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook
+from .models import (
+    Category, Book, BorrowRecord, User, Tag, Notification, Collection, CollectionBook, LibraryPolicy
+)
+
+
+class LibraryPolicySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LibraryPolicy
+        exclude = ['id']
 
 
 class CategorySerializer(serializers.ModelSerializer):
