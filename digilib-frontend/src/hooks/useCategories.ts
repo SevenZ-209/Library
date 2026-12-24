@@ -8,7 +8,7 @@ export function useCategories() {
 
   useEffect(() => {
     categoryService
-      .getCategories()
+      .getAll()
       .then(setCategories)
       .catch((err) => console.error('Failed to fetch categories:', err))
       .finally(() => setLoading(false));

@@ -48,6 +48,10 @@ export const bookService = {
     return response.data;
   },
 
+  async setTags(id: number, tags: number[]): Promise<void> {
+    await api.patch(`/api/book/${id}/`, { tags });
+  },
+
   async deleteBook(id: number): Promise<void> {
     await api.delete(`/api/book/${id}/`);
   },

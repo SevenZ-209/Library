@@ -49,14 +49,52 @@ class LibraryPolicyView(APIView):
         return Response(s.data)
 
 
-class CategoryView(viewsets.ViewSet, generics.ListAPIView, generics.CreateAPIView):
-    queryset = Category.objects.all()
-    serializer_class = serializers.CategorySerializer
+def count_of(query, group_by, value=None):
+    """Đếm (hoặc cộng) theo nhóm bằng truy vấn con, để ghép nhiều con số mà không nhân dòng."""
+    totals = query.filter(**{group_by: OuterRef('pk')}).order_by().values(group_by).annotate(
+        total=Sum(value) if value else Count('pk', distinct=True))
+    return Coalesce(Subquery(totals.values('total'), output_field=IntegerField()), 0)
+
+
+class NamedListView(viewsets.ViewSet, generics.ListAPIView, generics.CreateAPIView):
+    """Danh sách tên dùng để phân loại sách: ai cũng xem được, thủ thư và admin được sửa."""
 
     def get_permissions(self):
-        if self.action == 'create':
-            return [IsLibrarianOrAdmin()]
-        return [permissions.AllowAny()]
+        return [permissions.AllowAny()] if self.action == 'list' else [IsLibrarianOrAdmin()]
+
+    def partial_update(self, request, pk=None):
+        s = self.get_serializer(self.get_object(), data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        s.save()
+        return Response(s.data)
+
+    def destroy(self, request, pk=None):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CategoryView(NamedListView):
+    serializer_class = serializers.CategorySerializer
+
+    def get_queryset(self):
+        return Category.objects.annotate(book_count=count_of(Book.objects.filter(active=True), 'category')).order_by('id')
+
+    def destroy(self, request, pk=None):
+        category = self.get_object()
+        if category.book_count:
+            return Response(
+                {'detail': f'Còn {category.book_count} đầu sách thuộc thể loại này. Hãy chuyển sách sang thể loại khác trước.'},
+                status=status.HTTP_400_BAD_REQUEST)
+        category.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TagView(NamedListView):
+    serializer_class = serializers.TagSerializer
+
+    def get_queryset(self):
+        return Tag.objects.annotate(book_count=count_of(Book.objects.filter(active=True), 'tags')).order_by('id')
+
 
 class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView, generics.DestroyAPIView):
     queryset = Book.objects.select_related('category').filter(active=True).order_by('-id')
@@ -120,11 +158,8 @@ class BookView(viewsets.ViewSet, generics.ListAPIView, generics.RetrieveAPIView,
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
-        # Đếm bằng truy vấn con để không nhân số dòng khi xếp theo lượt mượn.
-        waiting = WaitlistEntry.objects.filter(
-            book=OuterRef('pk'), status='waiting'
-        ).order_by().values('book').annotate(total=Count('pk')).values('total')
-        query = self.queryset.annotate(waiting_count=Coalesce(Subquery(waiting, output_field=IntegerField()), 0))
+        query = self.queryset.annotate(
+            waiting_count=count_of(WaitlistEntry.objects.filter(status='waiting'), 'book'))
 
         q= self.request.query_params.get('q')
 
@@ -203,6 +238,41 @@ class UserView(viewsets.ViewSet, generics.CreateAPIView):
     queryset = User.objects.filter(is_active=True)
     serializer_class = serializers.UserSerializer
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
+    pagination_class = paginators.BookPagination
+
+    def get_permissions(self):
+        if self.action in ['list', 'partial_update']:
+            return [IsAdmin()]
+        return super().get_permissions()
+
+    def managed_users(self):
+        return User.objects.annotate(
+            borrowed_count=count_of(BorrowRecord.objects.filter(status__in=['borrowed', 'overdue']), 'user'),
+            unpaid_fines=count_of(Fine.objects.filter(status='unpaid'), 'user', value='amount'),
+        ).order_by('-id')
+
+    def list(self, request):
+        query = self.managed_users()
+        q = request.query_params.get('q', '').strip()
+        if q:
+            query = query.filter(
+                Q(username__icontains=q) | Q(email__icontains=q) | Q(phone__icontains=q)
+                | Q(first_name__icontains=q) | Q(last_name__icontains=q))
+        role = request.query_params.get('role')
+        if role in dict(User.ROLE_CHOICES):
+            query = query.filter(role=role)
+        if request.query_params.get('is_active') in ('true', 'false'):
+            query = query.filter(is_active=request.query_params['is_active'] == 'true')
+
+        page = self.paginate_queryset(query)
+        return self.get_paginated_response(serializers.ManagedUserSerializer(page, many=True).data)
+
+    def partial_update(self, request, pk=None):
+        user = get_object_or_404(self.managed_users(), pk=pk)
+        s = serializers.ManagedUserSerializer(user, data=request.data, partial=True, context={'request': request})
+        s.is_valid(raise_exception=True)
+        s.save()
+        return Response(s.data)
 
     @action(methods=['get', 'patch'], url_path='current-user', detail=False,
             permission_classes=[permissions.IsAuthenticated])
@@ -277,10 +347,6 @@ Trân trọng,
         user.set_password(s.validated_data['new_password'])
         user.save(update_fields=['password'])
         return Response({'detail': 'Đã đặt lại mật khẩu. Bạn có thể đăng nhập ngay.'}, status=status.HTTP_200_OK)
-
-class TagView(viewsets.ViewSet, generics.ListAPIView):
-    queryset = Tag.objects.all()
-    serializer_class = serializers.TagSerializer
 
 def lock_book(book_id):
     """Khóa sách để giữ chỗ hoặc xếp hàng, hoặc None nếu không có."""
@@ -592,6 +658,13 @@ class CollectionViewSet(mixins.CreateModelMixin, viewsets.ViewSet, generics.List
         instance.save(update_fields=['updated_date'])
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
+
+    def destroy(self, request, pk=None):
+        # Ẩn thay vì xóa hẳn, giống sách. Sách trong bộ sưu tập không bị ảnh hưởng.
+        collection = self.get_object()
+        collection.active = False
+        collection.save(update_fields=['active', 'updated_date'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(methods=['get'], url_path='featured', detail=False)
     def featured(self, request):

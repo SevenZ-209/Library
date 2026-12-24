@@ -1,16 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '@/stores/authStore';
 import { bookService } from '@/services/book.service';
-import { categoryService } from '@/services/category.service';
+import { categoryService, tagService } from '@/services/category.service';
 import { useUIStore } from '@/stores/uiStore';
 import { useDebounce } from '@/hooks/useDebounce';
 import { Pagination } from '@/components/ui/Pagination';
 import { getErrorMessage, getTotalPages, htmlToText } from '@/lib/utils';
-import type { Book, Category } from '@/types/book.types';
+import type { Book, Category, Tag } from '@/types/book.types';
 import { collectionService } from '@/services/collection.service';
 import type { Collection } from '@/types/collection.types';
 
-const EMPTY_FORM = { title: '', author: '', description: '', category: '', collection: '', total_copies: 1 };
+const EMPTY_FORM = { title: '', author: '', description: '', category: '', collection: '', total_copies: 1, tags: [] as number[] };
 
 export default function ManageBooksPage() {
   const { user } = useAuthStore();
@@ -18,6 +18,7 @@ export default function ManageBooksPage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -55,14 +56,16 @@ export default function ManageBooksPage() {
 
   useEffect(() => {
     Promise.all([
-      categoryService.getCategories(),
+      categoryService.getAll(),
       collectionService.getCollections({ page_size: 100 }),
+      tagService.getAll(),
     ])
-      .then(([catsData, colsData]) => {
+      .then(([catsData, colsData, tagsData]) => {
+        setTags(tagsData);
         setCategories(catsData);
         setCollections(colsData.results);
       })
-      .catch(() => addToast('Lỗi tải thể loại và bộ sưu tập', 'error'));
+      .catch(() => addToast('Lỗi tải thể loại, tag và bộ sưu tập', 'error'));
   }, [addToast]);
 
   const openForm = (book: Book | null) => {
@@ -77,6 +80,7 @@ export default function ManageBooksPage() {
             category: book.category?.toString() ?? '',
             collection: '',
             total_copies: book.total_copies,
+            tags: tags.filter((tag) => book.tags.includes(tag.name)).map((tag) => tag.id),
           }
         : { ...EMPTY_FORM, category: categories[0]?.id.toString() ?? '' }
     );
@@ -115,6 +119,11 @@ export default function ManageBooksPage() {
         ? await bookService.updateBook(editingBook.id, data)
         : await bookService.createBook(data);
 
+      // Gửi riêng bằng JSON vì form nhiều phần không diễn tả được danh sách rỗng.
+      if (editingBook || formData.tags.length > 0) {
+        await bookService.setTags(savedBook.id, formData.tags);
+      }
+
       if (formData.collection) {
         await collectionService.addBookToCollection(parseInt(formData.collection), savedBook.id);
       }
@@ -139,7 +148,7 @@ export default function ManageBooksPage() {
     
     setIsCreatingCategory(true);
     try {
-      const newCategory = await categoryService.createCategory(newCategoryName.trim());
+      const newCategory = await categoryService.create(newCategoryName.trim());
       addToast('Đã thêm thể loại mới', 'success');
       setCategories(prev => [...prev, newCategory]);
       setFormData(prev => ({ ...prev, category: newCategory.id.toString() }));
@@ -272,6 +281,38 @@ export default function ManageBooksPage() {
                 className="w-full px-4 py-3 bg-surface-container-highest border-none rounded-lg text-on-surface focus:ring-2 focus:ring-primary outline-none transition-all"
               />
             </div>
+
+            {tags.length > 0 && (
+              <fieldset className="space-y-2 md:col-span-2">
+                <legend className="text-xs font-bold text-on-surface-variant uppercase tracking-widest font-[family-name:var(--font-label)]">Tag</legend>
+                <div className="flex flex-wrap gap-2">
+                  {tags.map((tag) => {
+                    const isChecked = formData.tags.includes(tag.id);
+                    return (
+                      <label
+                        key={tag.id}
+                        className={`px-4 py-2 rounded-full text-sm font-semibold cursor-pointer focus-within:ring-2 focus-within:ring-primary ${
+                          isChecked ? 'bg-primary text-on-primary' : 'bg-surface-container-highest text-on-surface-variant'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="sr-only"
+                          checked={isChecked}
+                          onChange={() =>
+                            setFormData({
+                              ...formData,
+                              tags: isChecked ? formData.tags.filter((id) => id !== tag.id) : [...formData.tags, tag.id],
+                            })
+                          }
+                        />
+                        {tag.name}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
 
             <div className="space-y-2 md:col-span-2">
               <label className="text-xs font-bold text-on-surface-variant uppercase tracking-widest font-[family-name:var(--font-label)]">Thêm vào bộ sưu tập (Tùy chọn)</label>
