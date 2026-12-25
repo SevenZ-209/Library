@@ -1,4 +1,5 @@
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from faker import Faker
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -9,11 +10,22 @@ from digilib_core.models import Category, Book, BorrowRecord, Tag
 
 User = get_user_model()
 
+# Tài khoản thử, mật khẩu đều là "1". Email dùng example.com để không gửi nhầm cho người thật.
+TEST_ACCOUNTS = [
+    ('khach_hang_test', 'reader'),   # có sẵn lịch sử mượn và sách quá hạn
+    ('doc_gia_moi', 'reader'),       # chưa mượn gì, dùng để thử mượn sách
+    ('thu_thu_test', 'librarian'),
+    ('admin_test', 'admin'),
+]
+
 
 class Command(BaseCommand):
     help = 'Tự động sinh dữ liệu giả cho Database (Sách, Thể loại, Tag, Phiếu mượn)'
 
     def handle(self, *args, **kwargs):
+        if not settings.DEBUG:
+            raise CommandError('Lệnh này tạo tài khoản có mật khẩu yếu nên chỉ chạy được khi DEBUG=True.')
+
         fake = Faker('vi_VN')
 
         self.stdout.write('Đang tạo Thể loại (Categories)...')
@@ -53,18 +65,28 @@ class Command(BaseCommand):
 
         self.stdout.write('Đang tạo 100 phiếu mượn...')
 
-        test_user, _ = User.objects.get_or_create(
-            username='khach_hang_test',
-            defaults={'email': 'test@gmail.com', 'role': 'reader', 'phone': '0123456789'}
-        )
-        test_user.set_password('1')
-        test_user.save()
+        accounts = {}
+        for username, role in TEST_ACCOUNTS:
+            is_admin = role == 'admin'
+            user, _ = User.objects.update_or_create(
+                username=username,
+                defaults={'email': f'{username}@example.com', 'role': role, 'phone': '0123456789',
+                          'is_active': True, 'is_staff': is_admin, 'is_superuser': is_admin}
+            )
+            user.set_password('1')
+            user.save()
+            accounts[username] = user
+        test_user = accounts['khach_hang_test']
 
-        statuses = ['borrowed', 'returned', 'overdue']
+        statuses = ['returned', 'on_loan', 'on_loan']
+        now = timezone.now()
         for _ in range(100):
-            fake_borrow_date = timezone.now() - timedelta(days=random.randint(1, 40))
+            fake_borrow_date = now - timedelta(days=random.randint(1, 40))
             fake_due_date = fake_borrow_date + timedelta(days=14)
             current_status = random.choice(statuses)
+            # Trạng thái phải khớp với hạn trả: đã qua hạn mới là quá hạn.
+            if current_status != 'returned':
+                current_status = 'overdue' if fake_due_date <= now else 'borrowed'
             book = random.choice(books)
 
             # Phiếu đang mượn/quá hạn phải trừ vào kho, nếu không duyệt trả sẽ vượt tổng số bản.
@@ -77,7 +99,7 @@ class Command(BaseCommand):
 
             fake_return_date = None
             if current_status == 'returned':
-                fake_return_date = fake_due_date - timedelta(days=random.randint(1, 5))
+                fake_return_date = min(now, fake_due_date - timedelta(days=random.randint(1, 5)))
 
             br = BorrowRecord.objects.create(
                 user=test_user,

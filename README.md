@@ -146,7 +146,12 @@ docker compose restart backend
 
 | Username | Password | Role |
 |---|---|---|
-| `khach_hang_test` | `1` | Reader |
+| `khach_hang_test` | `1` | Reader, có sẵn lịch sử mượn và sách quá hạn |
+| `doc_gia_moi` | `1` | Reader, chưa mượn gì |
+| `thu_thu_test` | `1` | Librarian (Thủ thư) |
+| `admin_test` | `1` | Admin/Superuser |
+
+> `seed_data` chỉ chạy khi `DEBUG=True` vì các tài khoản này có mật khẩu yếu.
 
 ---
 
