@@ -45,7 +45,7 @@
         "model": "digilib_core.user",
         "pk": 3,
         "fields": {
-            "password": "1",
+            "password": "pbkdf2_sha256$1200000$BG5kedmxKmvzg1pvON9Qa1$rbd7Kcz7tXUjslw0sU33/56SLznf6lWW2/RxsrckrZk=",
             "last_login": null,
             "is_superuser": false,
             "username": "thuthu",
